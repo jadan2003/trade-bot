@@ -1,12 +1,67 @@
-// Update this page (the content is just a fallback if you fail to update the page)
+import { useState } from "react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { BarChart3, Activity, LineChart, Bot } from "lucide-react";
+import AccountOverview from "@/components/dashboard/AccountOverview";
+import MarketOverview from "@/components/dashboard/MarketOverview";
+import TradeActivity from "@/components/dashboard/TradeActivity";
+import AnalyticsPanel from "@/components/dashboard/AnalyticsPanel";
+import BotStatus from "@/components/dashboard/BotStatus";
 
 const Index = () => {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
-      <div className="text-center">
-        <h1 className="mb-4 text-4xl font-bold">Welcome to Your Blank App</h1>
-        <p className="text-xl text-muted-foreground">Start building your amazing project here!</p>
-      </div>
+    <div className="min-h-screen bg-background">
+      {/* Header */}
+      <header className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-50">
+        <div className="mx-auto max-w-[1440px] px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <Bot className="h-6 w-6 text-primary" />
+              <h1 className="text-lg font-bold text-foreground tracking-tight">APEX<span className="text-primary">FX</span></h1>
+            </div>
+            <span className="hidden sm:inline-block text-[10px] font-mono uppercase tracking-widest text-muted-foreground bg-secondary px-2 py-0.5 rounded">v2.4.1</span>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground font-mono">
+            <div className="h-2 w-2 rounded-full bg-trading-green animate-pulse-subtle" />
+            <span>MT5 Connected</span>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-[1440px] px-4 py-4 space-y-4">
+        <BotStatus />
+
+        <Tabs defaultValue="dashboard" className="w-full">
+          <TabsList className="bg-card border border-border h-9 mb-4">
+            <TabsTrigger value="dashboard" className="text-xs gap-1.5 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+              <BarChart3 className="h-3.5 w-3.5" />
+              Dashboard
+            </TabsTrigger>
+            <TabsTrigger value="analytics" className="text-xs gap-1.5 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+              <LineChart className="h-3.5 w-3.5" />
+              Analytics
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="dashboard" className="mt-0 space-y-4">
+            <AccountOverview />
+            <MarketOverview />
+            <TradeActivity />
+          </TabsContent>
+
+          <TabsContent value="analytics" className="mt-0">
+            <AnalyticsPanel />
+          </TabsContent>
+        </Tabs>
+      </main>
+
+      {/* Footer */}
+      <footer className="border-t border-border mt-8 py-3">
+        <div className="mx-auto max-w-[1440px] px-4 flex items-center justify-between text-[10px] text-muted-foreground font-mono">
+          <span>APEX FX Trading System</span>
+          <span>Latency: 12ms • Uptime: 99.97%</span>
+        </div>
+      </footer>
     </div>
   );
 };
