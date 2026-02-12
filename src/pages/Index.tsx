@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BarChart3, Activity, LineChart, Bot } from "lucide-react";
+import { BarChart3, Activity, LineChart, Bot, Sun, Moon } from "lucide-react";
+import { useTheme } from "next-themes";
 import AccountOverview from "@/components/dashboard/AccountOverview";
 import MarketOverview from "@/components/dashboard/MarketOverview";
 import TradeActivity from "@/components/dashboard/TradeActivity";
@@ -8,6 +9,8 @@ import AnalyticsPanel from "@/components/dashboard/AnalyticsPanel";
 import BotStatus from "@/components/dashboard/BotStatus";
 
 const Index = () => {
+  const { theme, setTheme } = useTheme();
+
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
@@ -16,13 +19,22 @@ const Index = () => {
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
               <Bot className="h-6 w-6 text-primary" />
-              <h1 className="text-lg font-bold text-foreground tracking-tight">APEX<span className="text-primary">FX</span></h1>
+              <h1 className="text-lg font-bold text-foreground tracking-tight">JIBU<span className="text-primary">FX</span></h1>
             </div>
             <span className="hidden sm:inline-block text-[10px] font-mono uppercase tracking-widest text-muted-foreground bg-secondary px-2 py-0.5 rounded">v2.4.1</span>
           </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground font-mono">
-            <div className="h-2 w-2 rounded-full bg-trading-green animate-pulse-subtle" />
-            <span>MT5 Connected</span>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              className="flex items-center justify-center h-8 w-8 rounded-md bg-secondary text-foreground hover:bg-secondary/80 transition-colors"
+              aria-label="Toggle theme"
+            >
+              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground font-mono">
+              <div className="h-2 w-2 rounded-full bg-trading-green animate-pulse-subtle" />
+              <span>MT5 Connected</span>
+            </div>
           </div>
         </div>
       </header>
@@ -58,7 +70,7 @@ const Index = () => {
       {/* Footer */}
       <footer className="border-t border-border mt-8 py-3">
         <div className="mx-auto max-w-[1440px] px-4 flex items-center justify-between text-[10px] text-muted-foreground font-mono">
-          <span>APEX FX Trading System</span>
+          <span>JIBU FX Trading System</span>
           <span>Latency: 12ms • Uptime: 99.97%</span>
         </div>
       </footer>
