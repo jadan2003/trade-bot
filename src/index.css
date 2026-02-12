@@ -6,6 +6,58 @@
 
 @layer base {
   :root {
+    --background: 220 20% 96%;
+    --foreground: 220 15% 10%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 220 15% 10%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 15% 10%;
+
+    --primary: 210 100% 45%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 220 15% 90%;
+    --secondary-foreground: 220 15% 20%;
+
+    --muted: 220 15% 92%;
+    --muted-foreground: 215 15% 45%;
+
+    --accent: 210 100% 45%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 14 100% 50%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 220 15% 88%;
+    --input: 220 15% 88%;
+    --ring: 210 100% 45%;
+
+    --radius: 0.75rem;
+
+    --trading-green: 145 100% 32%;
+    --trading-red: 14 100% 45%;
+    --trading-yellow: 45 100% 42%;
+
+    --card-glow: 0 0 20px hsl(210 100% 45% / 0.06);
+    --card-glow-green: 0 0 16px hsl(145 100% 32% / 0.08);
+    --card-glow-red: 0 0 16px hsl(14 100% 45% / 0.08);
+
+    --sidebar-background: 220 15% 97%;
+    --sidebar-foreground: 220 15% 20%;
+    --sidebar-primary: 210 100% 45%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 220 15% 92%;
+    --sidebar-accent-foreground: 220 15% 20%;
+    --sidebar-border: 220 15% 88%;
+    --sidebar-ring: 210 100% 45%;
+
+    --font-mono: 'JetBrains Mono', monospace;
+    --font-sans: 'Inter', sans-serif;
+  }
+
+  .dark {
     --background: 220 15% 6%;
     --foreground: 210 20% 90%;
 
@@ -34,14 +86,9 @@
     --input: 220 15% 18%;
     --ring: 210 100% 50%;
 
-    --radius: 0.75rem;
-
-    /* Trading-specific tokens */
     --trading-green: 145 100% 39%;
     --trading-red: 14 100% 50%;
     --trading-yellow: 45 100% 50%;
-    --trading-green-bg: 145 100% 39%;
-    --trading-red-bg: 14 100% 50%;
 
     --card-glow: 0 0 20px hsl(210 100% 50% / 0.08);
     --card-glow-green: 0 0 16px hsl(145 100% 39% / 0.12);
@@ -55,9 +102,6 @@
     --sidebar-accent-foreground: 210 20% 85%;
     --sidebar-border: 220 15% 18%;
     --sidebar-ring: 210 100% 50%;
-
-    --font-mono: 'JetBrains Mono', monospace;
-    --font-sans: 'Inter', sans-serif;
   }
 }
 
