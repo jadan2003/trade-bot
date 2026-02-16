@@ -1,6 +1,6 @@
-import { useState } from "react";
+import React, { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BarChart3, Activity, LineChart, Bot, Sun, Moon, Zap, Settings, LogSquare } from "lucide-react";
+import { BarChart3, Activity, LineChart, Bot, Sun, Moon, Zap, Settings, FileText } from "lucide-react";
 import { useTheme } from "next-themes";
 import AccountOverview from "@/components/dashboard/AccountOverview";
 import MarketOverview from "@/components/dashboard/MarketOverview";
@@ -13,11 +13,36 @@ import { LogsPanel } from "@/components/dashboard/LogsPanel";
 
 const Index = () => {
   const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  React.useEffect(() => {
+    // Apply theme to both html and body elements
+    if (mounted && theme) {
+      const isDark = theme === "dark";
+      if (isDark) {
+        document.documentElement.classList.add("dark");
+        document.body.classList.add("dark");
+      } else {
+        document.documentElement.classList.remove("dark");
+        document.body.classList.remove("dark");
+      }
+      localStorage.setItem("jibu-theme", theme);
+    }
+  }, [theme, mounted]);
+
+  const handleThemeChange = () => {
+    const newTheme = theme === "dark" ? "light" : "dark";
+    setTheme(newTheme);
+  };
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="w-full h-screen flex flex-col bg-background text-foreground overflow-hidden">
       {/* Header */}
-      <header className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-50">
+      <header className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-50 flex-shrink-0">
         <div className="mx-auto max-w-[1440px] px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
@@ -28,11 +53,11 @@ const Index = () => {
           </div>
           <div className="flex items-center gap-3">
             <button
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              onClick={handleThemeChange}
               className="flex items-center justify-center h-8 w-8 rounded-md bg-secondary text-foreground hover:bg-secondary/80 transition-colors"
               aria-label="Toggle theme"
             >
-              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {mounted && theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
             <div className="flex items-center gap-2 text-xs text-muted-foreground font-mono">
               <div className="h-2 w-2 rounded-full bg-trading-green animate-pulse-subtle" />
@@ -43,7 +68,7 @@ const Index = () => {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-[1440px] px-4 py-4 space-y-4">
+      <main className="flex-1 overflow-y-auto mx-auto max-w-[1440px] px-4 py-4 space-y-4 w-full">
         <BotStatus />
 
         <Tabs defaultValue="dashboard" className="w-full">
@@ -65,7 +90,7 @@ const Index = () => {
               Settings
             </TabsTrigger>
             <TabsTrigger value="logs" className="text-xs gap-1.5 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-              <LogSquare className="h-3.5 w-3.5" />
+              <FileText className="h-3.5 w-3.5" />
               Logs
             </TabsTrigger>
           </TabsList>
@@ -95,7 +120,7 @@ const Index = () => {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-border mt-8 py-3">
+      <footer className="border-t border-border py-3 flex-shrink-0 bg-card/50 backdrop-blur-sm">
         <div className="mx-auto max-w-[1440px] px-4 flex items-center justify-between text-[10px] text-muted-foreground font-mono">
           <span>JIBU FX Trading System</span>
           <span>Latency: 12ms • Uptime: 99.97%</span>

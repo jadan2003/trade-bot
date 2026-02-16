@@ -6,17 +6,32 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from datetime import datetime
-from typing import List, Literal
+from typing import List, Literal, Optional
 from collections import defaultdict
 import statistics
 import logging
 import json
 from io import StringIO
 import csv
+import os
+from engine.broker_mt5 import MT5Broker
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/logs", tags=["Logs"])
+router = APIRouter(tags=["Logs"])
+
+def get_broker():
+    """Get or initialize broker"""
+    login = int(os.getenv("MT5_LOGIN", "0"))
+    password = os.getenv("MT5_PASSWORD", "")
+    server = os.getenv("MT5_SERVER", "")
+    
+    if login and password and server:
+        broker = MT5Broker(login, password, server)
+        if not broker.connected:
+            broker.connect()
+        return broker
+    return None
 
 # ============================================================================
 # Data Models
@@ -80,7 +95,7 @@ async def get_trade_logs(
     symbol: str | None = None
 ):
     """
-    Get trade execution logs
+    Get trade execution logs from real MT5 account
     
     Parameters:
     - limit: Number of logs to return
@@ -88,7 +103,28 @@ async def get_trade_logs(
     - symbol: Filter by trading symbol
     """
     try:
-        logs = _trade_logs
+        broker = get_broker()
+        if not broker or not broker.connected:
+            # Fall back to in-memory logs if broker not available
+            logs = _trade_logs
+        else:
+            # Get real trades from MT5
+            mt5_trades = broker.get_trades()
+            logs = []
+            for trade in mt5_trades:
+                log = TradeLog(
+                    id=trade.get("id", ""),
+                    timestamp=trade.get("open_time", datetime.now().isoformat()),
+                    symbol=trade.get("symbol", ""),
+                    side=trade.get("type", "BUY"),
+                    entryPrice=float(trade.get("entry_price", 0)),
+                    exitPrice=float(trade.get("exit_price", 0)) if trade.get("exit_price") else None,
+                    spreadAtEntry=0.0,
+                    latency=0,
+                    status="executed" if trade.get("status") == "closed" else "executed",
+                    pnl=float(trade.get("pnl", 0))
+                )
+                logs.append(log)
         
         # Apply filters
         if status != 'all':

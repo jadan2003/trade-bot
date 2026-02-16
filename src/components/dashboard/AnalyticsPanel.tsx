@@ -1,6 +1,5 @@
 import { motion } from "framer-motion";
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
-import { accountData, equityCurve, monthlyReturns, strategyPerformance, hourlyHeatmap } from "@/data/mockData";
 import { TrendingUp, Award, BarChart3, AlertTriangle } from "lucide-react";
 
 const MetricCard = ({ label, value, icon, delay }: { label: string; value: string; icon: React.ReactNode; delay: number }) => (

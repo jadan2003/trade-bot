@@ -37,7 +37,7 @@ class OANDABroker:
             
             if response.status_code == 200:
                 self.connected = True
-                logger.info("✅ Connected to OANDA")
+                logger.info("[OK] Connected to OANDA")
                 return True
             else:
                 logger.error(f"OANDA connection failed: {response.status_code}")
@@ -143,7 +143,7 @@ class OANDABroker:
             if response.status_code in [200, 201]:
                 data = response.json()
                 order_id = data["orderFillTransaction"]["id"]
-                logger.info(f"✅ Order placed: {order_id}")
+                logger.info(f"[OK] Order placed: {order_id}")
                 return order_id
             else:
                 logger.error(f"Order failed: {response.text}")

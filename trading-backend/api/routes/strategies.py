@@ -2,13 +2,15 @@
 Strategy API Routes
 Multi-timeframe analysis, market regime detection, confluence scoring
 """
+import logging
 from fastapi import APIRouter, HTTPException, Query
 from datetime import datetime
 from typing import List, Optional, Dict
 from pydantic import BaseModel
 from enum import Enum
 
-router = APIRouter(prefix="/api/strategies", tags=["strategies"])
+logger = logging.getLogger(__name__)
+router = APIRouter(tags=["strategies"])
 
 
 # Enums
@@ -91,103 +93,15 @@ class ConfluenceDetailResponse(BaseModel):
     breakdown: Dict[str, float]
 
 
-# Mock Strategy Engine
-class MockStrategyEngine:
-    """Mock engine for demo purposes"""
-    
-    @staticmethod
-    def get_mock_signal() -> Dict:
-        """Generate realistic mock signal"""
-        return {
-            "symbol": "EUR/USD",
-            "signal_type": "buy",
-            "market_regime": "trending_up",
-            "h1_trend": "UP",
-            "m5_signal": "UP",
-            "entry_price": 1.0892,
-            "stop_loss": 1.0832,
-            "take_profit": 1.0952,
-            "risk_reward_ratio": 2.0,
-            "confluence_score": {
-                "trend_alignment_score": 19.0,
-                "structure_break_score": 18.0,
-                "volatility_condition_score": 17.0,
-                "volume_spike_score": 19.0,
-                "session_alignment_score": 18.0,
-                "total_score": 91.0,
-                "recommendation": "STRONG BUY",
-                "confidence": 92.5
-            },
-            "timestamp": datetime.utcnow().isoformat(),
-            "expiry_time": None,
-            "strategy_name": "Multi-Timeframe Confluence"
-        }
-    
-    @staticmethod
-    def get_mock_signals() -> List[Dict]:
-        """Generate multiple mock signals"""
-        symbols = ["EUR/USD", "GBP/USD", "XAU/USD"]
-        signals = []
-        
-        for i, symbol in enumerate(symbols):
-            signal = {
-                "symbol": symbol,
-                "signal_type": "buy" if i % 2 == 0 else "sell",
-                "market_regime": "trending_up" if i % 2 == 0 else "ranging",
-                "h1_trend": "UP" if i % 2 == 0 else "DOWN",
-                "m5_signal": "UP" if i % 2 == 0 else "DOWN",
-                "entry_price": 1.0892 + (i * 0.05),
-                "stop_loss": 1.0832 + (i * 0.05),
-                "take_profit": 1.0952 + (i * 0.05),
-                "risk_reward_ratio": 2.0 + (i * 0.2),
-                "confluence_score": {
-                    "trend_alignment_score": 18.0 + i,
-                    "structure_break_score": 16.0 + i,
-                    "volatility_condition_score": 17.0 + i,
-                    "volume_spike_score": 18.0 + i,
-                    "session_alignment_score": 17.0 + i,
-                    "total_score": 86.0 + i,
-                    "recommendation": "STRONG BUY" if i % 2 == 0 else "BUY",
-                    "confidence": 88.0 + i
-                },
-                "timestamp": datetime.utcnow().isoformat(),
-                "expiry_time": None,
-                "strategy_name": "Multi-Timeframe Confluence"
-            }
-            signals.append(signal)
-        
-        return signals
-    
-    @staticmethod
-    def get_mock_regime() -> Dict:
-        """Get mock market regime"""
-        return {
-            "symbol": "EUR/USD",
-            "regime": "trending_up",
-            "regime_bias": "UP",
-            "h1_trend": "UP",
-            "m5_signal": "UP",
-            "volatility_level": "moderate",
-            "timestamp": datetime.utcnow().isoformat()
-        }
-
 
 @router.get("/signal/{symbol}", response_model=StrategySignalResponse)
 async def get_strategy_signal(
     symbol: str,
     min_confluence: float = Query(60.0, ge=0, le=100)
 ):
-    """Get strategy signal for a symbol with confluence scoring"""
-    try:
-        signal = MockStrategyEngine.get_mock_signal()
-        signal["symbol"] = symbol
-        
-        if signal["confluence_score"]["total_score"] < min_confluence:
-            raise HTTPException(status_code=404, detail=f"No signal above {min_confluence} confidence")
-        
-        return StrategySignalResponse(**signal)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    """Get strategy signal for a symbol with confluence scoring - Real signals only"""
+    # This endpoint is deprecated - use /api/bot/signals for real signals from the trading bot
+    raise HTTPException(status_code=404, detail="Use /api/bot/signals for real trading signals")
 
 
 @router.get("/signals", response_model=List[StrategySignalResponse])
@@ -198,13 +112,64 @@ async def get_all_strategy_signals(
 ):
     """Get strategy signals for all symbols above confluence threshold"""
     try:
-        signals = MockStrategyEngine.get_mock_signals()
+        # Get real bot signals from the same source as /api/bot/signals
+        from api.routes.bot import get_or_create_bot
+        bot = get_or_create_bot()
         
-        # Filter by min confluence
-        signals = [s for s in signals if s["confluence_score"]["total_score"] >= min_confluence]
+        real_signals = []
+        
+        if bot and hasattr(bot, 'state') and hasattr(bot.state, 'recent_signals'):
+            # Convert dict to list (recent_signals is {pair: signal_record})
+            signals_list = list(bot.state.recent_signals.values())
+            logger.info(f"[STRATEGIES] Got {len(signals_list)} signals from bot")
+            
+            # Convert bot signals to StrategySignalResponse format
+            for sig in signals_list:
+                confidence = sig.get("confidence", sig.get("strength", 0))
+                # Only include signals above threshold
+                if confidence >= min_confluence:
+                    direction = sig.get("direction", "BUY").upper()
+                    signal_type_enum = "buy" if direction == "BUY" else "sell"
+                    
+                    # Extract component scores from signal
+                    components = sig.get("components", {})
+                    h1_trend = float(components.get("h1_trend_score", 0))
+                    m5_breakout = float(components.get("m5_breakout_score", 0))
+                    rsi_score = float(components.get("rsi_score", 0))
+                    volatility = float(components.get("volatility_score", 0))
+                    
+                    real_signals.append({
+                        "symbol": sig.get("pair", "UNKNOWN"),
+                        "signal_type": signal_type_enum,
+                        "market_regime": "trending_up" if direction == "BUY" else "trending_down",
+                        "confluence_score": {
+                            "trend_alignment_score": h1_trend,
+                            "structure_break_score": m5_breakout,
+                            "volatility_condition_score": volatility,
+                            "volume_spike_score": rsi_score,
+                            "session_alignment_score": 0.0,
+                            "total_score": float(confidence),
+                            "recommendation": "STRONG_BUY" if confidence > 70 else "BUY",
+                            "confidence": float(confidence)
+                        },
+                        "h1_trend": direction,
+                        "m5_signal": sig.get("notes", "BREAKOUT"),
+                        "entry_price": sig.get("entry_price", 0.0),
+                        "stop_loss": 0.0,
+                        "take_profit": 0.0,
+                        "risk_reward_ratio": 0.0,
+                        "timestamp": sig.get("timestamp", datetime.now().isoformat()),
+                        "expiry_time": None,
+                        "strategy_name": "Bot Signal"
+                    })
+        
+        # Only return real signals (no mock fallback)
+        signals = real_signals
+        
+        logger.info(f"[STRATEGIES] Returning {len(signals)} signals (min confidence: {min_confluence})")
         
         # Filter by signal type if provided
-        if signal_type:
+        if signal_type and signal_type.lower() in ["buy", "sell"]:
             signals = [s for s in signals if s["signal_type"] == signal_type.lower()]
         
         # Filter by symbols if provided
@@ -213,46 +178,26 @@ async def get_all_strategy_signals(
             signals = [s for s in signals if s["symbol"] in symbol_list]
         
         if not signals:
-            raise HTTPException(status_code=404, detail="No signals found matching criteria")
+            logger.info(f"[STRATEGIES] No signals match filters, returning empty list")
+            return []
         
+        logger.info(f"[STRATEGIES] Returning {len(signals)} filtered signals")
         return [StrategySignalResponse(**s) for s in signals]
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"[STRATEGIES] Error getting signals: {e}", exc_info=True)
+        return []
 
 
 @router.get("/regime/{symbol}", response_model=MarketRegimeResponse)
 async def get_market_regime(symbol: str):
-    """Get market regime classification for symbol"""
-    try:
-        regime = MockStrategyEngine.get_mock_regime()
-        regime["symbol"] = symbol
-        return MarketRegimeResponse(**regime)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    """Get market regime classification for symbol - Real signals only"""
+    raise HTTPException(status_code=404, detail="Use /api/bot/signals for real trading signals")
 
 
 @router.get("/confluence/{symbol}", response_model=ConfluenceDetailResponse)
 async def get_confluence_detail(symbol: str):
-    """Get detailed confluence score breakdown"""
-    try:
-        signal = MockStrategyEngine.get_mock_signal()
-        confluence = signal["confluence_score"]
-        
-        return ConfluenceDetailResponse(
-            symbol=symbol,
-            total_score=confluence["total_score"],
-            recommendation=confluence["recommendation"],
-            confidence=confluence["confidence"],
-            breakdown={
-                "trend_alignment": confidence["trend_alignment_score"],
-                "structure_break": confluence["structure_break_score"],
-                "volatility_condition": confluence["volatility_condition_score"],
-                "volume_spike": confluence["volume_spike_score"],
-                "session_alignment": confluence["session_alignment_score"]
-            }
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    """Get detailed confluence score breakdown - Real signals only"""
+    raise HTTPException(status_code=404, detail="Use /api/bot/signals for real trading signals")
 
 
 @router.post("/analyze")
@@ -261,21 +206,8 @@ async def analyze_timeframe_data(
     m5_data: TimeframeDataRequest,
     min_confluence: float = Query(60.0, ge=0, le=100)
 ):
-    """Analyze H1 + M5 data and return strategy signal"""
-    try:
-        if h1_data.symbol != m5_data.symbol:
-            raise HTTPException(status_code=400, detail="H1 and M5 data must be for same symbol")
-        
-        # Return mock signal
-        signal = MockStrategyEngine.get_mock_signal()
-        signal["symbol"] = h1_data.symbol
-        
-        if signal["confluence_score"]["total_score"] < min_confluence:
-            return {"message": f"Confluence score {signal['confluence_score']['total_score']} below threshold {min_confluence}"}
-        
-        return StrategySignalResponse(**signal)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    """Analyze H1 + M5 data and return strategy signal - Real signals only"""
+    raise HTTPException(status_code=404, detail="Use /api/bot/signals for real trading signals")
 
 
 @router.get("/multi-timeframe/{symbol}")
@@ -310,7 +242,8 @@ async def get_multi_timeframe_analysis(symbol: str):
 async def get_regime_detection(symbol: str):
     """Get regime detection with strategy implications"""
     try:
-        regime = MockStrategyEngine.get_mock_regime()
+        regime = {}  # MockStrategyEngine removed - use /api/bot/signals
+        raise HTTPException(status_code=404, detail="Use /api/bot/signals for real trading signals")
         regime["symbol"] = symbol
         
         # Add strategy implications

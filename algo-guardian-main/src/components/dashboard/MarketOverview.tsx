@@ -1,6 +1,8 @@
 import { motion } from "framer-motion";
 import { TrendingUp, TrendingDown, Minus } from "lucide-react";
-import { marketPairs } from "@/data/mockData";
+import { useState, useEffect } from "react";
+
+const API_BASE = "http://localhost:8000";
 
 const trendIcon = (trend: string) => {
   if (trend === "bullish") return <TrendingUp className="h-4 w-4 text-trading-green" />;
@@ -28,6 +30,26 @@ const confidenceBar = (value: number) => {
 };
 
 const MarketOverview = () => {
+  const [marketPairs, setMarketPairs] = useState([]);
+
+  useEffect(() => {
+    const fetchMarketData = async () => {
+      try {
+        const response = await fetch(`${API_BASE}/api/trading/market-overview`);
+        if (response.ok) {
+          const data = await response.json();
+          if (data.pairs) setMarketPairs(data.pairs);
+        }
+      } catch (err) {
+        console.error("Failed to fetch market data:", err);
+      }
+    };
+
+    fetchMarketData();
+    const interval = setInterval(fetchMarketData, 5000);
+    return () => clearInterval(interval);
+  }, []);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}

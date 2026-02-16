@@ -2,6 +2,12 @@
 FastAPI Backend Server for JIBU FX
 Real-time trading API with WebSocket support + PostgreSQL persistence + Safety Systems
 """
+from dotenv import load_dotenv
+import os
+
+# Load environment variables from .env file FIRST
+load_dotenv()
+
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -14,10 +20,12 @@ from engine.broker_mt5 import MT5Broker
 from engine.health_monitor import get_health_monitor
 from config.database import init_db, health_check
 from config.logging import LoggerSetup, get_audit_logger
-import os
 
 # Import routers
-from api.routes import trading, risk, portfolio, orders, analytics, strategies, safety, settings, logs
+from api.routes import trading, risk, portfolio, orders, analytics, strategies, safety, settings, logs, bot, debug
+
+# Import trading bot
+from engine.trading_bot import TradingBot, BotConfig
 
 # ============================================================================
 # Initialize Logging System
@@ -46,30 +54,30 @@ async def lifespan(app: FastAPI):
     """Startup and shutdown events"""
     global broker, streaming_tasks, health_monitor
     
-    logger.info("🚀 JIBU FX Backend Starting...")
+    logger.info("[START] JIBU FX Backend Starting...")
     
     # Initialize health monitor
     try:
         health_monitor = get_health_monitor()
         health_monitor.beat()
-        logger.info("🏥 Health monitor initialized")
+        logger.info("[OK] Health monitor initialized")
     except Exception as e:
-        logger.error(f"❌ Health monitor initialization error: {e}")
+        logger.error(f"[ERR] Health monitor initialization error: {e}")
     
     # Initialize database
     try:
-        logger.info("📊 Initializing database...")
+        logger.info("[DB] Initializing database...")
         init_db()
         if health_check():
-            logger.info("✅ Database initialized and healthy")
+            logger.info("[OK] Database initialized and healthy")
             if health_monitor:
                 health_monitor.database_monitor.on_connect()
         else:
-            logger.warning("⚠️ Database connection check failed, continuing...")
+            logger.warning("[WARN] Database connection check failed, continuing...")
             if health_monitor:
                 health_monitor.database_monitor.on_disconnect("Health check failed")
     except Exception as e:
-        logger.error(f"❌ Database initialization error: {e}")
+        logger.error(f"[ERR] Database initialization error: {e}")
         if health_monitor:
             health_monitor.database_monitor.on_disconnect(str(e))
     
@@ -82,7 +90,7 @@ async def lifespan(app: FastAPI):
         if login and password and server:
             broker = MT5Broker(login, password, server)
             if broker.connect():
-                logger.info("✅ Broker connected")
+                logger.info("[OK] Broker connected")
                 if health_monitor:
                     health_monitor.broker_monitor.on_connect()
                 
@@ -91,7 +99,7 @@ async def lifespan(app: FastAPI):
                 tasks = await data_streamer.start_streaming(broker, "default", symbols)
                 streaming_tasks.extend(tasks)
             else:
-                logger.warning("⚠️ Broker connection failed")
+                logger.warning("[WARN] Broker connection failed")
                 if health_monitor:
                     health_monitor.broker_monitor.on_disconnect("Connection failed")
         else:
@@ -105,15 +113,28 @@ async def lifespan(app: FastAPI):
     heartbeat_task = asyncio.create_task(_heartbeat_loop())
     streaming_tasks.append(heartbeat_task)
     
+    # Initialize trading bot (but don't start it - user controls via API)
+    try:
+        if broker and broker.connected:
+            logger.info("[BOT] Initializing trading bot engine...")
+            # The bot will be lazily initialized on first use via /api/bot/start
+            # We initialize the module here to verify imports work
+            from api.routes.bot import get_or_create_bot
+            logger.info("[OK] Trading bot module ready")
+        else:
+            logger.warning("[WARN] Broker not connected, trading bot will be unavailable")
+    except Exception as e:
+        logger.error(f"[ERR] Trading bot initialization error: {e}")
+    
     yield
     
-    logger.info("🛑 JIBU FX Backend Shutting down...")
+    logger.info("[STOP] JIBU FX Backend Shutting down...")
     data_streamer.stop_streaming()
     for task in streaming_tasks:
         task.cancel()
     if broker and broker.connected:
         broker.disconnect()
-    logger.info("✅ Backend shutdown complete")
+    logger.info("[OK] Backend shutdown complete")
 
 
 async def _heartbeat_loop():
@@ -127,25 +148,6 @@ async def _heartbeat_loop():
             break
         except Exception as e:
             logger.error(f"Heartbeat error: {e}")
-
-
-# Create FastAPI app
-app = FastAPI(
-    title="JIBU FX Trading API",
-    description="Algorithmic Forex Trading Engine Backend",
-    version="2.0.0",
-    lifespan=lifespan
-)
-
-# CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:8080", "http://localhost:3000", "*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
 
 
 # Create FastAPI app
@@ -189,7 +191,6 @@ async def health_check_endpoint():
     }
 
 
-# Include routers
 app.include_router(trading.router, prefix="/api/trading", tags=["Trading"])
 app.include_router(risk.router, prefix="/api/risk", tags=["Risk Management"])
 app.include_router(portfolio.router, prefix="/api/portfolio", tags=["Portfolio"])
@@ -198,7 +199,9 @@ app.include_router(analytics.router, prefix="/api/analytics", tags=["Analytics"]
 app.include_router(strategies.router, prefix="/api/strategies", tags=["Strategies"])
 app.include_router(safety.router, tags=["Safety Management"])
 app.include_router(settings.router, tags=["Settings"])
-app.include_router(logs.router, tags=["Logs"])
+app.include_router(logs.router, prefix="/api/logs", tags=["Logs"])
+app.include_router(bot.router, prefix="/api/bot", tags=["Bot Status"])
+app.include_router(debug.router, tags=["Debug"])
 
 
 # WebSocket manager for real-time updates

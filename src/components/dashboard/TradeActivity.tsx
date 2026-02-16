@@ -1,8 +1,22 @@
 import { motion } from "framer-motion";
-import { activeTrades, recentClosedTrades } from "@/data/mockData";
+import { useState, useEffect } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Clock, Zap } from "lucide-react";
-import type { Trade } from "@/data/mockData";
+
+const API_BASE = "http://localhost:8000";
+
+interface Trade {
+  id: string;
+  pair: string;
+  type: "BUY" | "SELL";
+  entryPrice: string;
+  sl: string;
+  tp: string;
+  rr: number;
+  pnl: number;
+  lotSize: string;
+  duration: string;
+}
 
 const TradeRow = ({ trade, isActive }: { trade: Trade; isActive: boolean }) => {
   const pnlPositive = trade.pnl >= 0;

@@ -104,12 +104,12 @@ class CircuitBreaker:
         self.consecutive_losses = 0
         self.daily_loss = 0.0
         self.opened_at = None
-        logger.info(f"✅ Circuit breaker closed for {self.account_id}")
+        logger.info(f"[OK] Circuit breaker closed for {self.account_id}")
     
     def half_open(self):
         """Half-open (test recovery with small trades)"""
         self.state = CircuitBreakerState.HALF_OPEN
-        logger.info(f"⚠️ Circuit breaker half-open (testing recovery) for {self.account_id}")
+        logger.info(f"[WARN] Circuit breaker half-open (testing recovery) for {self.account_id}")
     
     def check_recovery(self) -> bool:
         """Check if enough time has passed to attempt recovery"""
@@ -150,14 +150,14 @@ class KillSwitch:
         self.engaged_at = datetime.utcnow()
         self.reason = reason
         self.engaged_by = engaged_by
-        logger.critical(f"🛑 KILL SWITCH ENGAGED for {self.account_id}. Reason: {reason}")
+        logger.critical(f"[KILL] KILL SWITCH ENGAGED for {self.account_id}. Reason: {reason}")
     
     def disengage(self):
         """Disengage kill switch"""
         self.is_engaged = False
         self.engaged_at = None
         self.reason = ""
-        logger.info(f"✅ Kill switch disengaged for {self.account_id}")
+        logger.info(f"[OK] Kill switch disengaged for {self.account_id}")
     
     def get_status(self) -> Dict:
         """Get kill switch status"""
@@ -196,10 +196,10 @@ class SpreadMonitor:
         
         # Check for spike
         if self.avg_spread and spread_pips > self.avg_spread + self.spike_threshold_pips:
-            logger.warning(f"⚠️ Spread spike detected for {symbol}: {spread_pips:.2f} pips (avg: {self.avg_spread:.2f})")
+            logger.warning(f"[WARN] Spread spike detected for {symbol}: {spread_pips:.2f} pips (avg: {self.avg_spread:.2f})")
             self.is_spread_ok = False
         elif spread_pips > self.max_spread_pips:
-            logger.warning(f"⚠️ Spread too high for {symbol}: {spread_pips:.2f} pips (max: {self.max_spread_pips})")
+            logger.warning(f"[WARN] Spread too high for {symbol}: {spread_pips:.2f} pips (max: {self.max_spread_pips})")
             self.is_spread_ok = False
         else:
             self.is_spread_ok = True
@@ -277,29 +277,29 @@ class SafetyManager:
         self.alerts: List[SafetyAlert] = []
         self.max_alerts = 1000
         
-        logger.info(f"🛡️ Safety Manager initialized for {account_id}")
+        logger.info(f"[SAFE] Safety Manager initialized for {account_id}")
     
     def can_trade(self) -> tuple[bool, str]:
         """Master check: can we trade?"""
         
         # Kill switch override
         if self.kill_switch.is_engaged:
-            return False, f"🛑 KILL SWITCH ENGAGED: {self.kill_switch.reason}"
+            return False, f"[KILL] KILL SWITCH ENGAGED: {self.kill_switch.reason}"
         
         # Circuit breaker check
         if not self.circuit_breaker.is_trading_allowed():
             if self.circuit_breaker.state == CircuitBreakerState.HALF_OPEN:
-                return True, "⚠️ WARNING: Circuit breaker in half-open state"
-            return False, "🔴 Circuit breaker open - trading paused"
+                return True, "[WARN] WARNING: Circuit breaker in half-open state"
+            return False, "[CIRCUIT] Circuit breaker open - trading paused"
         
         # Spread check
         if self.spread_monitor.should_pause_trading():
-            return False, f"⚠️ Spread too high: {self.spread_monitor.current_spread:.2f} pips"
+            return False, f"[WARN] Spread too high: {self.spread_monitor.current_spread:.2f} pips"
         
         # Risk guard check
         can_trade, reason = self.risk_guard.can_place_trade()
         if not can_trade:
-            return False, f"⚠️ Risk guard: {reason}"
+            return False, f"[WARN] Risk guard: {reason}"
         
         return True, ""
     
@@ -319,7 +319,7 @@ class SafetyManager:
             self.status = SafetyStatus.CIRCUIT_OPEN
         
         # Log trade result
-        status_icon = "✅" if pnl > 0 else "❌"
+        status_icon = "[OK]" if pnl > 0 else "[LOSS]"
         logger.info(f"{status_icon} Trade closed: ${pnl:.2f} | Consecutive losses: {self.circuit_breaker.consecutive_losses}")
     
     def on_market_update(self, market_data: Dict):

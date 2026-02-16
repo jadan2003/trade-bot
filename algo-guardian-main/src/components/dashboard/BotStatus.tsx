@@ -1,10 +1,41 @@
 import { motion } from "framer-motion";
 import { Power, Pause, Shield, Clock, Zap } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useBotContext } from "@/contexts/BotContext";
+
+const API_BASE = "http://localhost:8000";
 
 const BotStatus = () => {
-  const [isActive, setIsActive] = useState(true);
-  const [isKillSwitch, setIsKillSwitch] = useState(false);
+  const { isActive, isKillSwitch, toggleBot, activateKillSwitch, deactivateKillSwitch } = useBotContext();
+  const [botStatus, setBotStatus] = useState({ uptime: "0h", latency: "0ms", equity: "$0" });
+  const [session, setSession] = useState("CLOSED");
+  const [openTrades, setOpenTrades] = useState(0);
+  const [maxTrades, setMaxTrades] = useState(5);
+
+  useEffect(() => {
+    const fetchBotStatus = async () => {
+      try {
+        const response = await fetch(`${API_BASE}/api/bot/status`);
+        if (response.ok) {
+          const data = await response.json();
+          setBotStatus({
+            uptime: data.uptime || "0h",
+            latency: data.latency || "0ms",
+            equity: data.equity || "$0"
+          });
+          setSession(data.session || "CLOSED");
+          setOpenTrades(data.open_trades || 0);
+          setMaxTrades(data.config?.max_trades_per_day || 5);
+        }
+      } catch (err) {
+        console.error("Failed to fetch bot status:", err);
+      }
+    };
+
+    fetchBotStatus();
+    const interval = setInterval(fetchBotStatus, 5000);
+    return () => clearInterval(interval);
+  }, []);
 
   return (
     <motion.div
@@ -22,7 +53,7 @@ const BotStatus = () => {
 
       <div className="flex items-center gap-1.5 ml-auto">
         <button
-          onClick={() => { setIsActive(!isActive); setIsKillSwitch(false); }}
+          onClick={() => toggleBot()}
           className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
             isActive
               ? "bg-trading-green\/10 text-trading-green hover:bg-trading-green\/20"
@@ -34,7 +65,7 @@ const BotStatus = () => {
         </button>
 
         <button
-          onClick={() => setIsKillSwitch(!isKillSwitch)}
+          onClick={() => isKillSwitch ? deactivateKillSwitch() : activateKillSwitch()}
           className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
             isKillSwitch
               ? "bg-trading-red\/10 text-trading-red hover:bg-trading-red\/20"
@@ -49,11 +80,11 @@ const BotStatus = () => {
       <div className="hidden sm:flex items-center gap-4 ml-4 border-l border-border pl-4">
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Clock className="h-3 w-3" />
-          <span>London Session</span>
+          <span>{session} Session</span>
         </div>
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Zap className="h-3 w-3 text-trading-green" />
-          <span className="font-mono">3/5 trades today</span>
+          <span className="font-mono">{openTrades}/{maxTrades} trades open</span>
         </div>
       </div>
     </motion.div>

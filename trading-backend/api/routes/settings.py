@@ -10,7 +10,7 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/settings", tags=["Settings"])
+router = APIRouter(tags=["Settings"])
 
 # ============================================================================
 # Data Models
@@ -77,7 +77,7 @@ async def get_settings():
         
         return _settings_store[account_id].dict()
     except Exception as e:
-        logger.error(f"❌ Error getting settings: {str(e)}", exc_info=True)
+        logger.error(f"[ERR] Error getting settings: {str(e)}", exc_info=True)
         raise HTTPException(500, str(e))
 
 
@@ -110,7 +110,7 @@ async def update_settings(settings: SettingsConfig):
         _settings_store[account_id] = settings
         
         logger.info(
-            f"⚙️ Settings updated: Risk={settings.riskPercentage}%, "
+            f"[CONF] Settings updated: Risk={settings.riskPercentage}%, "
             f"RR={settings.rrRatio}, MaxTrades={settings.maxTradesPerDay}, "
             f"Strategy={settings.strategyType}"
         )
@@ -124,7 +124,7 @@ async def update_settings(settings: SettingsConfig):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"❌ Error updating settings: {str(e)}", exc_info=True)
+        logger.error(f"[ERR] Error updating settings: {str(e)}", exc_info=True)
         raise HTTPException(500, str(e))
 
 
@@ -138,14 +138,14 @@ async def reset_settings():
         if account_id in _settings_store:
             del _settings_store[account_id]
         
-        logger.info("🔄 Settings reset to defaults")
+        logger.info("[RESET] Settings reset to defaults")
         
         return {
             "status": "success",
             "message": "Settings reset to defaults"
         }
     except Exception as e:
-        logger.error(f"❌ Error resetting settings: {str(e)}", exc_info=True)
+        logger.error(f"[ERR] Error resetting settings: {str(e)}", exc_info=True)
         raise HTTPException(500, str(e))
 
 
@@ -179,8 +179,8 @@ async def toggle_bot(request: BotControlRequest):
         else:
             _settings_store[account_id].botEnabled = request.enabled
         
-        status_text = "🟢 RUNNING" if request.enabled else "🔴 STOPPED"
-        logger.info(f"🤖 Bot {status_text}")
+        status_text = "[RUN] RUNNING" if request.enabled else "[STOP] STOPPED"
+        logger.info(f"[BOT] Bot {status_text}")
         
         return {
             "status": "success",
@@ -189,7 +189,7 @@ async def toggle_bot(request: BotControlRequest):
             "timestamp": datetime.utcnow().isoformat()
         }
     except Exception as e:
-        logger.error(f"❌ Error toggling bot: {str(e)}", exc_info=True)
+        logger.error(f"[ERR] Error toggling bot: {str(e)}", exc_info=True)
         raise HTTPException(500, str(e))
 
 
@@ -208,5 +208,5 @@ async def get_bot_status():
             "status": "RUNNING" if enabled else "STOPPED"
         }
     except Exception as e:
-        logger.error(f"❌ Error getting bot status: {str(e)}", exc_info=True)
+        logger.error(f"[ERR] Error getting bot status: {str(e)}", exc_info=True)
         raise HTTPException(500, str(e))

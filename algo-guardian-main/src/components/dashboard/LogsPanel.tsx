@@ -4,332 +4,431 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { AlertCircle, Zap, TrendingUp, TrendingDown, Clock, Trash2, Download } from 'lucide-react';
+import { Sparkles, TrendingUp, TrendingDown, Clock, Download, X } from 'lucide-react';
 
-interface TradeLog {
-  id: string;
-  timestamp: string;
-  symbol: string;
-  side: 'BUY' | 'SELL';
-  entryPrice: number;
-  exitPrice?: number;
-  spreadAtEntry: number;
-  latency: number; // ms
-  status: 'executed' | 'rejected' | 'partial';
-  reason?: string;
-  pnl?: number;
+interface BotSignal {
+  pair: string;
+  direction: 'BUY' | 'SELL';
+  confidence: number;
+  h1_bias: string;
+  m5_setup: string;
+  components: {
+    h1_trend_score: number;
+    h1_trend_max: number;
+    m5_breakout_score: number;
+    m5_breakout_max: number;
+    rsi_score: number;
+    rsi_max: number;
+    volatility_score: number;
+    volatility_max: number;
+    rsi_status: string;
+  };
+  timestamp?: string;
 }
 
-interface ErrorLog {
-  id: string;
-  timestamp: string;
-  level: 'WARNING' | 'ERROR' | 'CRITICAL';
-  component: string;
-  message: string;
-  details?: string;
+interface BotTrade {
+  ticket: number;
+  pair: string;
+  direction: 'BUY' | 'SELL';
+  volume: number;
+  entry_price: number;
+  current_price: number;
+  sl: number;
+  tp: number;
+  pnl: number;
+  pnl_percent: number;
 }
 
-interface LatencyStats {
-  avg: number;
-  min: number;
-  max: number;
-  p95: number;
-  p99: number;
+interface SessionInfo {
+  is_trading: boolean;
+  current_session: string;
+  current_time_utc: string;
+  time_remaining_in_session?: string;
+  next_session_start: string;
+  time_until_next_session: string;
+  london_hours: string;
+  ny_hours: string;
 }
 
 export function LogsPanel() {
-  const [tradeLogs, setTradeLogs] = useState<TradeLog[]>([]);
-  const [errorLogs, setErrorLogs] = useState<ErrorLog[]>([]);
-  const [latencyStats, setLatencyStats] = useState<LatencyStats>({
-    avg: 0,
-    min: 0,
-    max: 0,
-    p95: 0,
-    p99: 0,
-  });
+  const [signals, setSignals] = useState<BotSignal[]>([]);
+  const [trades, setTrades] = useState<BotTrade[]>([]);
+  const [closedTrades, setClosedTrades] = useState<BotTrade[]>([]);
+  const [sessionInfo, setSessionInfo] = useState<SessionInfo | null>(null);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<'all' | 'executed' | 'rejected'>('all');
+  const [minConfidence, setMinConfidence] = useState(60);
 
-  // Load logs from backend
+  // Load bot data
   useEffect(() => {
-    const loadLogs = async () => {
+    const loadBotData = async () => {
       try {
-        const [tradesRes, errorsRes, statsRes] = await Promise.all([
-          fetch('/api/logs/trades?limit=100'),
-          fetch('/api/logs/errors?limit=50'),
-          fetch('/api/logs/latency-stats'),
+        const [signalsRes, tradesRes, closedRes, sessionRes] = await Promise.all([
+          fetch('http://localhost:8000/api/bot/signals?limit=10'),
+          fetch('http://localhost:8000/api/bot/trades'),
+          fetch('http://localhost:8000/api/bot/trades/closed?limit=10'),
+          fetch('http://localhost:8000/api/bot/session-info'),
         ]);
 
+        // Load signals - no mock fallback
+        if (signalsRes.ok) {
+          const data = await signalsRes.json();
+          const signalsList = Array.isArray(data) ? data : [];
+          // Filter by confidence threshold
+          const filtered = signalsList.filter(s => s.confidence >= minConfidence);
+          setSignals(filtered);
+        } else {
+          setSignals([]);
+        }
+
+        // Load trades
         if (tradesRes.ok) {
-          const trades = await tradesRes.json();
-          setTradeLogs(trades.reverse()); // Most recent first
+          const data = await tradesRes.json();
+          setTrades(data.trades || []);
         }
 
-        if (errorsRes.ok) {
-          const errors = await errorsRes.json();
-          setErrorLogs(errors.reverse());
+        // Load closed trades
+        if (closedRes.ok) {
+          const data = await closedRes.json();
+          setClosedTrades(data.trades || []);
         }
 
-        if (statsRes.ok) {
-          const stats = await statsRes.json();
-          setLatencyStats(stats);
+        // Load session info
+        if (sessionRes.ok) {
+          const data = await sessionRes.json();
+          setSessionInfo(data);
         }
       } catch (error) {
-        console.error('Failed to load logs:', error);
+        console.error('Failed to load bot data:', error);
+        setSignals([]);
       } finally {
         setLoading(false);
       }
     };
 
-    loadLogs();
+    loadBotData();
 
-    // Poll for new logs every 5 seconds
-    const interval = setInterval(loadLogs, 5000);
+    // Poll every 5 seconds
+    const interval = setInterval(loadBotData, 5000);
     return () => clearInterval(interval);
-  }, []);
-
-  const handleClearLogs = async () => {
-    if (confirm('Clear all logs? This cannot be undone.')) {
-      try {
-        await fetch('/api/logs/clear', { method: 'POST' });
-        setTradeLogs([]);
-        setErrorLogs([]);
-      } catch (error) {
-        console.error('Failed to clear logs:', error);
-      }
-    }
-  };
+  }, [minConfidence]);
 
   const handleDownloadLogs = async () => {
     try {
-      const response = await fetch('/api/logs/export');
+      const response = await fetch('http://localhost:8000/api/logs/export');
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `trading-logs-${new Date().toISOString()}.csv`;
+      a.download = `bot-logs-${new Date().toISOString()}.csv`;
       a.click();
     } catch (error) {
       console.error('Failed to download logs:', error);
     }
   };
 
-  const filteredTrades = filter === 'all' 
-    ? tradeLogs 
-    : tradeLogs.filter(t => t.status === filter);
+  const handleCloseTrade = async (ticket: number) => {
+    try {
+      console.log(`[LogsPanel] Closing trade ${ticket}`);
+      const response = await fetch(`http://localhost:8000/api/bot/trades/${ticket}/close`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+      
+      const data = await response.json();
+      console.log(`[LogsPanel] Close response:`, data);
+      
+      if (response.ok) {
+        console.log(`[LogsPanel] Trade ${ticket} closed successfully`);
+        // Reload trades
+        setTrades(trades.filter(t => t.ticket !== ticket));
+      } else {
+        console.error(`[LogsPanel] Failed to close trade: ${data.detail}`);
+        alert(`Failed to close trade: ${data.detail}`);
+      }
+    } catch (error) {
+      console.error(`[LogsPanel] Exception closing trade ${ticket}:`, error);
+      alert(`Error closing trade: ${String(error)}`);
+    }
+  };
 
-  const executedCount = tradeLogs.filter(t => t.status === 'executed').length;
-  const rejectedCount = tradeLogs.filter(t => t.status === 'rejected').length;
-  const executionRate = tradeLogs.length > 0 ? ((executedCount / tradeLogs.length) * 100).toFixed(1) : 0;
+  if (loading) {
+    return <div className="text-center text-muted-foreground">Loading...</div>;
+  }
 
-  const avgSpread = tradeLogs.length > 0
-    ? (tradeLogs.reduce((sum, t) => sum + t.spreadAtEntry, 0) / tradeLogs.length).toFixed(2)
+  const totalSignals = signals.length;
+  const totalTrades = trades.length;
+  const avgConfidence = signals.length > 0
+    ? (signals.reduce((sum, s) => sum + s.confidence, 0) / signals.length).toFixed(0)
     : 0;
-
-  const criticalErrors = errorLogs.filter(e => e.level === 'CRITICAL').length;
+  const totalPnL = trades.reduce((sum, t) => sum + t.pnl, 0);
+  const winningTrades = trades.filter(t => t.pnl > 0).length;
+  const winRate = trades.length > 0 ? ((winningTrades / trades.length) * 100).toFixed(1) : 0;
 
   return (
     <div className="w-full space-y-4">
+      {/* Session Info Card */}
+      {sessionInfo && (
+        <Card className="p-4 bg-card border-border">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <p className="text-xs text-muted-foreground">Current Session</p>
+              <p className="text-lg font-bold text-foreground">
+                {sessionInfo.is_trading ? (
+                  <span className="text-trading-green">{sessionInfo.current_session}</span>
+                ) : (
+                  <span className="text-muted-foreground">CLOSED</span>
+                )}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Current Time (UTC)</p>
+              <p className="text-sm font-mono text-foreground">{new Date(sessionInfo.current_time_utc).toLocaleTimeString()}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Next Session</p>
+              <p className="text-sm font-mono text-accent">{sessionInfo.time_until_next_session}</p>
+            </div>
+          </div>
+        </Card>
+      )}
+
       {/* Key Metrics */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        <MetricCard 
-          title="Execution Rate" 
-          value={`${executionRate}%`} 
-          icon={Zap} 
-          color="blue"
+        <MetricCard
+          title="Signals"
+          value={totalSignals.toString()}
+          icon={Sparkles}
+          color="cyan"
         />
-        <MetricCard 
-          title="Executed" 
-          value={executedCount.toString()} 
-          icon={TrendingUp} 
-          color="green"
-        />
-        <MetricCard 
-          title="Rejected" 
-          value={rejectedCount.toString()} 
-          icon={TrendingDown} 
-          color="red"
-        />
-        <MetricCard 
-          title="Avg Spread" 
-          value={`${avgSpread} pips`} 
-          icon={TrendingUp} 
+        <MetricCard
+          title="Avg Confidence"
+          value={`${avgConfidence}%`}
+          icon={TrendingUp}
           color="yellow"
         />
-        <MetricCard 
-          title="Avg Latency" 
-          value={`${latencyStats.avg.toFixed(0)} ms`} 
-          icon={Clock} 
-          color="cyan"
+        <MetricCard
+          title="Active Trades"
+          value={totalTrades.toString()}
+          icon={TrendingUp}
+          color="green"
+        />
+        <MetricCard
+          title="Win Rate"
+          value={`${winRate}%`}
+          icon={TrendingUp}
+          color="trading-green"
+        />
+        <MetricCard
+          title="Total P&L"
+          value={`${totalPnL >= 0 ? '+' : ''}${totalPnL.toFixed(2)}`}
+          icon={Clock}
+          color={totalPnL >= 0 ? 'green' : 'red'}
         />
       </div>
 
-      {/* Latency Stats Card */}
-      <Card className="p-4 bg-slate-900 border-slate-700">
-        <h3 className="font-semibold text-white mb-3">Latency Statistics</h3>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
-          <LatencyStat label="Min" value={`${latencyStats.min.toFixed(0)} ms`} />
-          <LatencyStat label="P95" value={`${latencyStats.p95.toFixed(0)} ms`} />
-          <LatencyStat label="Avg" value={`${latencyStats.avg.toFixed(0)} ms`} />
-          <LatencyStat label="P99" value={`${latencyStats.p99.toFixed(0)} ms`} />
-          <LatencyStat label="Max" value={`${latencyStats.max.toFixed(0)} ms`} />
-        </div>
-      </Card>
-
       {/* Logs Tabs */}
-      <Tabs defaultValue="trades" className="w-full">
+      <Tabs defaultValue="signals" className="w-full">
         <div className="flex items-center justify-between mb-4">
-          <TabsList className="bg-slate-800">
-            <TabsTrigger value="trades">📊 Execution Logs ({tradeLogs.length})</TabsTrigger>
-            <TabsTrigger value="errors">
-              ⚠️ Errors 
-              {criticalErrors > 0 && <Badge className="ml-2 bg-red-600">{criticalErrors}</Badge>}
-            </TabsTrigger>
+          <TabsList className="bg-muted">
+            <TabsTrigger value="signals">✨ Signals ({signals.length})</TabsTrigger>
+            <TabsTrigger value="trades">📈 Trades ({trades.length})</TabsTrigger>
+            <TabsTrigger value="closed">✅ Closed ({closedTrades.length})</TabsTrigger>
           </TabsList>
-          <div className="flex gap-2">
+          <div className="flex gap-4 items-center">
+            <div className="flex items-center gap-3">
+              <label className="text-xs text-muted-foreground">Min Confidence:</label>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={minConfidence}
+                onChange={(e) => setMinConfidence(Number(e.target.value))}
+                className="w-24"
+              />
+              <span className="font-mono text-xs font-semibold w-8">{minConfidence}</span>
+            </div>
             <Button size="sm" variant="outline" onClick={handleDownloadLogs} className="text-xs">
               <Download className="w-3 h-3 mr-1" />
               Export
             </Button>
-            <Button size="sm" variant="outline" onClick={handleClearLogs} className="text-xs text-red-400">
-              <Trash2 className="w-3 h-3 mr-1" />
-              Clear
-            </Button>
           </div>
         </div>
 
-        {/* Execution Logs Tab */}
-        <TabsContent value="trades" className="space-y-2">
-          {tradeLogs.length === 0 ? (
-            <Card className="p-8 bg-slate-900 border-slate-700 text-center">
-              <p className="text-slate-400">No execution logs yet</p>
+        {/* Signals Tab */}
+        <TabsContent value="signals" className="space-y-2">
+          {signals.length === 0 ? (
+            <Card className="p-8 bg-card border-border text-center">
+              <p className="text-muted-foreground">No signals above {minConfidence} confidence threshold</p>
             </Card>
           ) : (
-            <>
-              {/* Filter Buttons */}
-              <div className="flex gap-2 mb-4">
-                {(['all', 'executed', 'rejected'] as const).map(status => (
-                  <Button
-                    key={status}
-                    size="sm"
-                    variant={filter === status ? 'default' : 'outline'}
-                    onClick={() => setFilter(status)}
-                    className="text-xs"
+            <ScrollArea className="h-[500px] w-full rounded-lg border border-border bg-card">
+              <div className="p-4 space-y-3">
+                {signals.map((signal, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded border border-border bg-muted hover:bg-muted/80 transition"
                   >
-                    {status === 'all' && '📋 All'}
-                    {status === 'executed' && '✅ Executed'}
-                    {status === 'rejected' && '❌ Rejected'}
-                  </Button>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-sm font-semibold text-foreground">
+                          {signal.pair}
+                        </span>
+                        <Badge className={signal.direction === 'BUY' ? 'bg-trading-green' : 'bg-trading-red'}>
+                          {signal.direction}
+                        </Badge>
+                        <Badge className="bg-accent">
+                          {signal.confidence}%
+                        </Badge>
+                      </div>
+                      <span className="text-xs text-muted-foreground">{signal.h1_bias}</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs mb-2">
+                      <div>
+                        <span className="text-muted-foreground">Setup:</span> <span className="text-foreground font-mono">{signal.m5_setup}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">RSI:</span> <span className="text-blue-400 font-mono">{signal.components.rsi_status}</span>
+                      </div>
+                    </div>
+
+                    <div className="bg-secondary/50 rounded p-2 text-xs space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">H1 Trend:</span>
+                        <span className="font-mono text-foreground">{signal.components.h1_trend_score || 0}/{signal.components.h1_trend_max || 40}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">M5 Breakout:</span>
+                        <span className="font-mono text-foreground">{signal.components.m5_breakout_score || 0}/{signal.components.m5_breakout_max || 30}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">RSI:</span>
+                        <span className="font-mono text-foreground">{signal.components.rsi_score || 0}/{signal.components.rsi_max || 20}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Volatility:</span>
+                        <span className="font-mono text-foreground">{signal.components.volatility_score || 0}/{signal.components.volatility_max || 10}</span>
+                      </div>
+                    </div>
+                  </div>
                 ))}
               </div>
-
-              {/* Logs List */}
-              <ScrollArea className="h-[500px] w-full rounded-lg border border-slate-700 bg-slate-900">
-                <div className="p-4 space-y-2">
-                  {filteredTrades.map((log) => (
-                    <div
-                      key={log.id}
-                      className="p-3 rounded border border-slate-700 bg-slate-800 hover:bg-slate-750 transition"
-                    >
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-sm font-semibold text-white">
-                            {log.symbol}
-                          </span>
-                          <Badge className={log.side === 'BUY' ? 'bg-green-600' : 'bg-red-600'}>
-                            {log.side}
-                          </Badge>
-                          <Badge className={
-                            log.status === 'executed' 
-                              ? 'bg-blue-600'
-                              : log.status === 'rejected'
-                              ? 'bg-red-600'
-                              : 'bg-yellow-600'
-                          }>
-                            {log.status}
-                          </Badge>
-                        </div>
-                        <span className="text-xs text-slate-500">{log.timestamp}</span>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 text-xs mb-2">
-                        <div>
-                          <span className="text-slate-400">Entry:</span> <span className="text-white font-mono">{log.entryPrice.toFixed(5)}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400">Spread:</span> <span className="text-yellow-400 font-mono">{log.spreadAtEntry.toFixed(1)} pips</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400">Latency:</span> <span className="text-cyan-400 font-mono">{log.latency} ms</span>
-                        </div>
-                        {log.pnl !== undefined && (
-                          <div>
-                            <span className="text-slate-400">P&L:</span> 
-                            <span className={log.pnl >= 0 ? 'text-green-400' : 'text-red-400'} style={{ fontFamily: 'monospace' }}>
-                              {log.pnl >= 0 ? '+' : ''}{log.pnl.toFixed(2)}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      {log.reason && (
-                        <p className="text-xs text-slate-400 italic">Reason: {log.reason}</p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </ScrollArea>
-            </>
+            </ScrollArea>
           )}
         </TabsContent>
 
-        {/* Error Logs Tab */}
-        <TabsContent value="errors" className="space-y-2">
-          {errorLogs.length === 0 ? (
-            <Card className="p-8 bg-slate-900 border-slate-700 text-center">
-              <p className="text-green-400">✅ No errors detected</p>
+        {/* Trades Tab */}
+        <TabsContent value="trades" className="space-y-2">
+          {trades.length === 0 ? (
+            <Card className="p-8 bg-card border-border text-center">
+              <p className="text-muted-foreground">No active trades</p>
             </Card>
           ) : (
-            <ScrollArea className="h-[500px] w-full rounded-lg border border-slate-700 bg-slate-900">
+            <ScrollArea className="h-[500px] w-full rounded-lg border border-border bg-card">
               <div className="p-4 space-y-2">
-                {errorLogs.map((log) => (
+                {trades.map((trade) => (
                   <div
-                    key={log.id}
-                    className={`p-3 rounded border transition ${
-                      log.level === 'CRITICAL'
-                        ? 'bg-red-950 border-red-700'
-                        : log.level === 'ERROR'
-                        ? 'bg-red-900 border-red-700'
-                        : 'bg-yellow-900 border-yellow-700'
-                    }`}
+                    key={trade.ticket}
+                    className="p-3 rounded border border-border bg-muted hover:bg-muted/80 transition"
                   >
-                    <div className="flex items-center gap-2 mb-2">
-                      <AlertCircle className="w-4 h-4" />
-                      <Badge className={
-                        log.level === 'CRITICAL'
-                          ? 'bg-red-600'
-                          : log.level === 'ERROR'
-                          ? 'bg-red-600'
-                          : 'bg-yellow-600'
-                      }>
-                        {log.level}
-                      </Badge>
-                      <span className="text-sm font-semibold text-white">{log.component}</span>
-                      <span className="text-xs text-slate-400 ml-auto">{log.timestamp}</span>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-sm font-semibold text-foreground">
+                          #{trade.ticket} {trade.pair}
+                        </span>
+                        <Badge className={trade.direction === 'BUY' ? 'bg-trading-green' : 'bg-trading-red'}>
+                          {trade.direction}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={`font-bold ${trade.pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                          {trade.pnl >= 0 ? '+' : ''}{trade.pnl.toFixed(2)} ({trade.pnl_percent >= 0 ? '+' : ''}{trade.pnl_percent.toFixed(2)}%)
+                        </span>
+                        <Button 
+                          size="sm" 
+                          className={`h-7 px-3 text-xs font-bold ${trade.direction === 'BUY' ? 'bg-red-500 hover:bg-red-600 text-white' : 'bg-green-500 hover:bg-green-600 text-white'}`}
+                          onClick={() => handleCloseTrade(trade.ticket)}
+                          title={`Click to ${trade.direction === 'BUY' ? 'SELL' : 'BUY'} and close trade`}
+                        >
+                          {trade.direction === 'BUY' ? '🔴 SELL' : '🟢 BUY'}
+                        </Button>
+                      </div>
                     </div>
 
-                    <p className="text-sm text-white mb-1">{log.message}</p>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <span className="text-muted-foreground">Entry:</span> <span className="text-foreground font-mono">{trade.entry_price.toFixed(5)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Current:</span> <span className="text-foreground font-mono">{trade.current_price.toFixed(5)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">SL:</span> <span className="text-trading-red font-mono">{trade.sl.toFixed(5)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">TP:</span> <span className="text-trading-green font-mono">{trade.tp.toFixed(5)}</span>
+                      </div>
+                      <div className="col-span-2">
+                        <span className="text-muted-foreground">Size:</span> <span className="text-foreground font-mono">{trade.volume}L</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </ScrollArea>
+          )}
+        </TabsContent>
 
-                    {log.details && (
-                      <details className="mt-2">
-                        <summary className="text-xs text-slate-400 cursor-pointer hover:text-slate-300">
-                          Show details
-                        </summary>
-                        <pre className="mt-2 text-xs bg-black bg-opacity-30 p-2 rounded overflow-x-auto text-slate-300">
-                          {log.details}
-                        </pre>
-                      </details>
-                    )}
+        {/* Closed Trades Tab */}
+        <TabsContent value="closed" className="space-y-2">
+          {closedTrades.length === 0 ? (
+            <Card className="p-8 bg-card border-border text-center">
+              <p className="text-muted-foreground">No closed trades</p>
+            </Card>
+          ) : (
+            <ScrollArea className="h-[500px] w-full rounded-lg border border-border bg-card">
+              <div className="p-4 space-y-2">
+                {closedTrades.map((trade) => (
+                  <div
+                    key={trade.ticket}
+                    className="p-3 rounded border border-border bg-muted/50 hover:bg-muted/80 transition opacity-75"
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-sm font-semibold text-foreground">
+                          #{trade.ticket} {trade.pair}
+                        </span>
+                        <Badge className={trade.direction === 'BUY' ? 'bg-trading-green' : 'bg-trading-red'}>
+                          {trade.direction}
+                        </Badge>
+                        <Badge variant="outline" className="text-xs">
+                          {trade.status || 'CLOSED'}
+                        </Badge>
+                      </div>
+                      <span className={`font-bold ${trade.pnl >= 0 ? 'text-trading-green' : 'text-trading-red'}`}>
+                        {trade.pnl >= 0 ? '+' : ''}{trade.pnl.toFixed(2)} ({trade.pnl_percent >= 0 ? '+' : ''}{trade.pnl_percent.toFixed(2)}%)
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <span className="text-muted-foreground">Entry:</span> <span className="text-foreground font-mono">{trade.entry_price.toFixed(5)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Exit:</span> <span className="text-foreground font-mono">{trade.current_price?.toFixed(5) || trade.exit_price?.toFixed(5) || 'N/A'}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">SL:</span> <span className="text-trading-red font-mono">{trade.sl.toFixed(5)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">TP:</span> <span className="text-trading-green font-mono">{trade.tp.toFixed(5)}</span>
+                      </div>
+                      <div className="col-span-2">
+                        <span className="text-muted-foreground">Size:</span> <span className="text-foreground font-mono">{trade.volume}L</span>
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -339,9 +438,9 @@ export function LogsPanel() {
       </Tabs>
 
       {/* Live Status Indicator */}
-      <div className="flex items-center gap-2 text-xs text-slate-400">
-        <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-        Logs updated every 5 seconds
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="w-2 h-2 bg-trading-green rounded-full animate-pulse" />
+        Bot data updated every 5 seconds
       </div>
     </div>
   );
@@ -349,32 +448,24 @@ export function LogsPanel() {
 
 // Helper Components
 function MetricCard({ title, value, icon: Icon, color }: any) {
-  const colorClasses = {
-    blue: 'text-blue-400 bg-blue-950',
-    green: 'text-green-400 bg-green-950',
-    red: 'text-red-400 bg-red-950',
-    yellow: 'text-yellow-400 bg-yellow-950',
-    cyan: 'text-cyan-400 bg-cyan-950',
+  const colorClasses: Record<string, string> = {
+    blue: 'text-primary bg-primary/10',
+    green: 'text-trading-green bg-trading-green/10',
+    'trading-green': 'text-trading-green bg-trading-green/10',
+    red: 'text-trading-red bg-trading-red/10',
+    yellow: 'text-trading-yellow bg-trading-yellow/10',
+    cyan: 'text-accent bg-accent/10',
   };
 
   return (
-    <Card className={`p-3 border-slate-700 ${colorClasses[color]}`}>
+    <Card className={`p-3 border-border ${colorClasses[color]}`}>
       <div className="flex items-center gap-2">
         <Icon className="w-4 h-4" />
         <div>
-          <p className="text-xs text-slate-400">{title}</p>
-          <p className="text-sm font-bold">{value}</p>
+          <p className="text-xs text-muted-foreground">{title}</p>
+          <p className="text-sm font-bold text-foreground">{value}</p>
         </div>
       </div>
     </Card>
-  );
-}
-
-function LatencyStat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="text-center">
-      <p className="text-xs text-slate-400 mb-1">{label}</p>
-      <p className="text-sm font-bold text-cyan-400">{value}</p>
-    </div>
   );
 }

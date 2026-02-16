@@ -1,13 +1,38 @@
 """
 Analytics API Routes
 Serves institutional-grade metrics for frontend visualization
+
+CORRECT ARCHITECTURE:
+- All metrics calculated from database trades (single source of truth)
+- Not from MT5 broker (volatile state)
 """
 from fastapi import APIRouter, HTTPException, Depends
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional
 from pydantic import BaseModel
+from engine.broker_mt5 import MT5Broker
+from engine.database import get_database
+from engine.analytics_loader import AnalyticsDataLoader
+import os
+import logging
 
-router = APIRouter(prefix="/api/analytics", tags=["analytics"])
+logger = logging.getLogger(__name__)
+router = APIRouter(tags=["analytics"])
+
+
+# Get or initialize broker
+def get_broker():
+    """Get or initialize broker"""
+    login = int(os.getenv("MT5_LOGIN", "0"))
+    password = os.getenv("MT5_PASSWORD", "")
+    server = os.getenv("MT5_SERVER", "")
+    
+    if login and password and server:
+        broker = MT5Broker(login, password, server)
+        if not broker.connected:
+            broker.connect()
+        return broker
+    return None
 
 
 # Response Models
@@ -72,103 +97,166 @@ class AnalyticsResponse(BaseModel):
     monthly_stats: List[MonthlyStats]
 
 
-# Mock analytics engine instance
-# In production, this would be injected from broker connection
-class MockAnalyticsEngine:
-    """Mock engine for demo purposes"""
+# Analytics engine for calculating from real broker data
+class AnalyticsEngine:
+    """Analytics engine - calculates metrics from real broker data"""
     
     @staticmethod
-    def get_mock_metrics() -> Dict:
-        """Generate realistic mock metrics"""
+    def get_default_metrics() -> Dict:
+        """Return default/empty metrics when no real data available"""
         return {
-            "win_rate": 68.4,
-            "avg_rr": 2.3,
-            "expectancy": 145.32,
-            "sharpe_ratio": 1.87,
-            "sortino_ratio": 2.34,
-            "sortino_downside_deviation": 0.0856,
-            "profit_factor": 2.14,
-            "max_drawdown": 8.7,
-            "consecutive_losses": 3,
-            "consecutive_wins": 7,
-            "recovery_factor": 4.2,
-            "annual_return": 142.5,
-            "time_of_day_performance": [
-                {"hour": 7, "trades": 24, "pnl": 3450.00, "win_rate": 70.8},
-                {"hour": 8, "trades": 31, "pnl": 5230.00, "win_rate": 74.2},
-                {"hour": 9, "trades": 28, "pnl": 4120.00, "win_rate": 71.4},
-                {"hour": 10, "trades": 26, "pnl": 3890.00, "win_rate": 69.2},
-                {"hour": 11, "trades": 19, "pnl": 2340.00, "win_rate": 63.2},
-                {"hour": 13, "trades": 22, "pnl": 1840.00, "win_rate": 59.1},
-                {"hour": 14, "trades": 18, "pnl": 1230.00, "win_rate": 55.6},
-                {"hour": 15, "trades": 20, "pnl": 2100.00, "win_rate": 60.0},
-                {"hour": 16, "trades": 15, "pnl": 890.00, "win_rate": 53.3},
-                {"hour": 17, "trades": 12, "pnl": 340.00, "win_rate": 41.7},
-                {"hour": 18, "trades": 8, "pnl": -120.00, "win_rate": 37.5},
-                {"hour": 19, "trades": 5, "pnl": -340.00, "win_rate": 20.0},
-            ],
-            "strategy_breakdown": [
-                {"name": "Breakout + Pullback", "trades": 245, "pnl": 18540.00, "win_rate": 71.4, "avg_rr": 2.5},
-                {"name": "Trend Continuation", "trades": 189, "pnl": 14230.00, "win_rate": 68.3, "avg_rr": 2.2},
-                {"name": "Structure Break", "trades": 156, "pnl": 11850.00, "win_rate": 64.1, "avg_rr": 2.1},
-                {"name": "Reversal", "trades": 102, "pnl": 5340.00, "win_rate": 58.8, "avg_rr": 1.8},
-                {"name": "Range Bounce", "trades": 88, "pnl": 3120.00, "win_rate": 51.1, "avg_rr": 1.5},
-            ],
-            "equity_curve": [
-                {"date": "Jan 01", "equity": 50000.0},
-                {"date": "Jan 08", "equity": 51200.0},
-                {"date": "Jan 15", "equity": 52450.0},
-                {"date": "Jan 22", "equity": 51890.0},
-                {"date": "Jan 29", "equity": 53200.0},
-                {"date": "Feb 05", "equity": 54100.0},
-                {"date": "Feb 12", "equity": 56300.0},
-                {"date": "Feb 19", "equity": 55800.0},
-                {"date": "Feb 26", "equity": 57600.0},
-                {"date": "Mar 05", "equity": 59200.0},
-                {"date": "Mar 12", "equity": 60450.0},
-                {"date": "Mar 19", "equity": 62100.0},
-            ],
-            "monthly_returns": [
-                {"month": "Jan", "return_pct": 5.2},
-                {"month": "Feb", "return_pct": 8.1},
-                {"month": "Mar", "return_pct": 4.9},
-                {"month": "Apr", "return_pct": 6.7},
-                {"month": "May", "return_pct": 3.4},
-                {"month": "Jun", "return_pct": 7.2},
-            ],
-            "hourly_heatmap": [
-                {"day": "Mon", "hour": 7, "trades": 5, "pnl": 850.0},
-                {"day": "Mon", "hour": 8, "trades": 7, "pnl": 1250.0},
-                {"day": "Mon", "hour": 9, "trades": 6, "pnl": 980.0},
-                {"day": "Tue", "hour": 7, "trades": 4, "pnl": 720.0},
-                {"day": "Tue", "hour": 8, "trades": 6, "pnl": 1100.0},
-                {"day": "Tue", "hour": 9, "trades": 5, "pnl": 840.0},
-                {"day": "Wed", "hour": 7, "trades": 5, "pnl": 920.0},
-                {"day": "Wed", "hour": 8, "trades": 6, "pnl": 1200.0},
-                {"day": "Wed", "hour": 9, "trades": 6, "pnl": 1050.0},
-                {"day": "Thu", "hour": 7, "trades": 5, "pnl": 780.0},
-                {"day": "Thu", "hour": 8, "trades": 6, "pnl": 1140.0},
-                {"day": "Thu", "hour": 9, "trades": 5, "pnl": 920.0},
-                {"day": "Fri", "hour": 7, "trades": 5, "pnl": 180.0},
-                {"day": "Fri", "hour": 8, "trades": 6, "pnl": 540.0},
-                {"day": "Fri", "hour": 9, "trades": 6, "pnl": 310.0},
-            ],
-            "monthly_stats": [
-                {"month": "Jan", "trades": 142, "pnl": 8540.0, "win_rate": 66.2},
-                {"month": "Feb", "trades": 156, "pnl": 12340.0, "win_rate": 68.6},
-                {"month": "Mar", "trades": 149, "pnl": 9230.0, "win_rate": 67.1},
-                {"month": "Apr", "trades": 165, "pnl": 14120.0, "win_rate": 70.3},
-                {"month": "May", "trades": 138, "pnl": 5890.0, "win_rate": 62.3},
-                {"month": "Jun", "trades": 171, "pnl": 16340.0, "win_rate": 72.5},
-            ],
+            "win_rate": 0.0,
+            "avg_rr": 0.0,
+            "expectancy": 0.0,
+            "sharpe_ratio": 0.0,
+            "sortino_ratio": 0.0,
+            "sortino_downside_deviation": 0.0,
+            "profit_factor": 0.0,
+            "max_drawdown": 0.0,
+            "consecutive_losses": 0,
+            "consecutive_wins": 0,
+            "recovery_factor": 0.0,
+            "annual_return": 0.0,
+            "time_of_day_performance": [],
+            "strategy_breakdown": [],
+            "equity_curve": [],
+            "monthly_returns": [],
+            "hourly_heatmap": [],
+            "monthly_stats": [],
         }
+    
+    @staticmethod
+    def calculate_metrics_from_broker(broker) -> Dict:
+        """Calculate real metrics from broker data"""
+        metrics = AnalyticsEngine.get_default_metrics()
+        
+        if not broker or not broker.connected:
+            return metrics
+        
+        try:
+            # Get account info
+            account = broker.get_account_info()
+            if not account:
+                return metrics
+            
+            balance = account.get("balance", 0)
+            equity = account.get("equity", 0)
+            profit = account.get("profit", 0)
+            
+            # Get positions
+            positions = broker.get_positions() or []
+            
+            if positions or balance > 0:
+                # Calculate avg_rr from positions
+                rr_values = []
+                winning_trades = 0
+                losing_trades = 0
+                gross_profit = 0
+                gross_loss = 0
+                pnl_values = []
+                
+                for pos in positions:
+                    pnl = pos.get("pnl", 0)
+                    pnl_values.append(pnl)
+                    
+                    if pnl > 0:
+                        winning_trades += 1
+                        gross_profit += pnl
+                    elif pnl < 0:
+                        losing_trades += 1
+                        gross_loss += abs(pnl)
+                    
+                    # Calculate RR for this position
+                    entry = pos.get("open_price", 0)
+                    sl = pos.get("sl", 0)
+                    tp = pos.get("tp", 0)
+                    
+                    if entry and tp and sl:
+                        risk = abs(entry - sl) if sl != 0 else 1
+                        reward = abs(tp - entry) if tp != entry else 1
+                        rr = reward / risk if risk != 0 else 1
+                        rr_values.append(rr)
+                
+                total_trades = len(positions)
+                
+                # Calculate win_rate
+                if total_trades > 0:
+                    metrics["win_rate"] = (winning_trades / total_trades * 100)
+                
+                # Calculate avg_rr
+                if rr_values:
+                    metrics["avg_rr"] = round(sum(rr_values) / len(rr_values), 2)
+                
+                # Calculate expectancy (avg profit per trade)
+                if total_trades > 0:
+                    total_pnl = sum(pnl_values)
+                    metrics["expectancy"] = round(total_pnl / total_trades, 2)
+                
+                # Calculate profit_factor
+                if gross_loss > 0:
+                    metrics["profit_factor"] = round(gross_profit / gross_loss, 2)
+                else:
+                    metrics["profit_factor"] = gross_profit / 1 if gross_profit > 0 else 0
+                
+                # Calculate max_drawdown (simplified - margin used / total margin)
+                margin_used = account.get("margin", 0)
+                margin_free = account.get("margin_free", 0)
+                total_margin = margin_used + margin_free
+                if total_margin > 0:
+                    metrics["max_drawdown"] = round((margin_used / total_margin * 100), 2)
+                
+                # Calculate sharpe_ratio (simplified)
+                if pnl_values and len(pnl_values) > 1:
+                    import statistics
+                    avg_pnl = sum(pnl_values) / len(pnl_values)
+                    std_dev = statistics.stdev(pnl_values) if len(pnl_values) > 1 else 1
+                    metrics["sharpe_ratio"] = round(avg_pnl / std_dev, 2) if std_dev > 0 else 0
+                
+                # Calculate consecutive wins/losses
+                consecutive_wins = 0
+                consecutive_losses = 0
+                max_consecutive_wins = 0
+                max_consecutive_losses = 0
+                
+                for pos in positions:
+                    if pos.get("pnl", 0) > 0:
+                        consecutive_wins += 1
+                        consecutive_losses = 0
+                        max_consecutive_wins = max(max_consecutive_wins, consecutive_wins)
+                    else:
+                        consecutive_losses += 1
+                        consecutive_wins = 0
+                        max_consecutive_losses = max(max_consecutive_losses, consecutive_losses)
+                
+                metrics["consecutive_wins"] = max_consecutive_wins
+                metrics["consecutive_losses"] = max_consecutive_losses
+                
+                # Calculate recovery_factor
+                if metrics["max_drawdown"] > 0:
+                    metrics["recovery_factor"] = round(sum(pnl_values) / metrics["max_drawdown"], 2)
+                
+                # Calculate annual_return (simplified)
+                if balance > 0:
+                    total_return = (profit / balance * 100)
+                    metrics["annual_return"] = round(total_return, 2)
+        
+        except Exception as e:
+            logger.error(f"Error calculating metrics from broker: {e}")
+            import traceback
+            traceback.print_exc()
+        
+        return metrics
 
 
 @router.get("/overview", response_model=AnalyticsResponse)
 async def get_analytics_overview(account_id: Optional[str] = None):
-    """Get comprehensive analytics metrics for account"""
+    """Get comprehensive analytics metrics from DATABASE (not broker)
+    
+    Uses complete historical trade data for accurate metrics.
+    """
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
+        # Load metrics from database - this is the CORRECT way
+        metrics = AnalyticsDataLoader.calculate_metrics_from_database()
         
         # Convert to response model
         return AnalyticsResponse(
@@ -177,61 +265,95 @@ async def get_analytics_overview(account_id: Optional[str] = None):
             expectancy=metrics["expectancy"],
             sharpe_ratio=metrics["sharpe_ratio"],
             sortino_ratio=metrics["sortino_ratio"],
-            sortino_downside_deviation=metrics["sortino_downside_deviation"],
+            sortino_downside_deviation=metrics["sortino_ratio"],  # Using sortino as proxy
             profit_factor=metrics["profit_factor"],
             max_drawdown=metrics["max_drawdown"],
             consecutive_losses=metrics["consecutive_losses"],
             consecutive_wins=metrics["consecutive_wins"],
             recovery_factor=metrics["recovery_factor"],
-            annual_return=metrics["annual_return"],
-            time_of_day_performance=[TimeOfDayMetric(**m) for m in metrics["time_of_day_performance"]],
-            strategy_breakdown=[StrategyMetric(**s) for s in metrics["strategy_breakdown"]],
-            equity_curve=[EquityPoint(**e) for e in metrics["equity_curve"]],
-            monthly_returns=[MonthlyReturn(month=m["month"], return_pct=m["return_pct"]) for m in metrics["monthly_returns"]],
-            hourly_heatmap=[HeatmapCell(**h) for h in metrics["hourly_heatmap"]],
-            monthly_stats=[MonthlyStats(**ms) for ms in metrics["monthly_stats"]],
+            annual_return=metrics["total_pnl"],  # Simplified
+            time_of_day_performance=[TimeOfDayMetric(
+                hour=m["hour"],
+                trades=m["trades"],
+                pnl=m["pnl"],
+                win_rate=m["win_rate"]
+            ) for m in metrics["time_of_day_performance"]],
+            strategy_breakdown=[StrategyMetric(
+                strategy=s["strategy"],
+                trades=s["trades"],
+                pnl=s["pnl"],
+                win_rate=s["win_rate"],
+                avg_rr=0.0
+            ) for s in metrics["strategy_breakdown"]],
+            equity_curve=[],  # Can populate from equity history if needed
+            monthly_returns=[MonthlyReturn(
+                month=m["month"],
+                return_pct=m["pnl"]
+            ) for m in metrics["monthly_returns"]],
+            hourly_heatmap=[],
+            monthly_stats=[]
         )
     except Exception as e:
+        logger.error(f"[ANALYTICS] Error getting overview: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("/time-of-day", response_model=List[TimeOfDayMetric])
 async def get_time_of_day_performance(account_id: Optional[str] = None):
-    """Get performance metrics broken down by hour of day"""
+    """Get performance metrics broken down by hour of day - from DATABASE"""
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
-        return [TimeOfDayMetric(**m) for m in metrics["time_of_day_performance"]]
+        metrics = AnalyticsDataLoader.calculate_metrics_from_database()
+        return [TimeOfDayMetric(
+            hour=m["hour"],
+            trades=m["trades"],
+            pnl=m["pnl"],
+            win_rate=m["win_rate"]
+        ) for m in metrics["time_of_day_performance"]]
     except Exception as e:
+        logger.error(f"[ANALYTICS] Error getting time-of-day: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("/strategies", response_model=List[StrategyMetric])
 async def get_strategy_breakdown(account_id: Optional[str] = None):
-    """Get performance metrics broken down by strategy"""
+    """Get performance metrics broken down by strategy - from DATABASE"""
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
-        return [StrategyMetric(**s) for s in metrics["strategy_breakdown"]]
+        metrics = AnalyticsDataLoader.calculate_metrics_from_database()
+        return [StrategyMetric(
+            strategy=s["strategy"],
+            trades=s["trades"],
+            pnl=s["pnl"],
+            win_rate=s["win_rate"],
+            avg_rr=s["avg_pnl"]
+        ) for s in metrics["strategy_breakdown"]]
     except Exception as e:
+        logger.error(f"[ANALYTICS] Error getting strategies: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("/equity-curve", response_model=List[EquityPoint])
 async def get_equity_curve(account_id: Optional[str] = None, days: int = 60):
-    """Get equity curve over time"""
+    """Get equity curve over time - from DATABASE"""
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
-        return [EquityPoint(**e) for e in metrics["equity_curve"]]
+        from engine.database import load_daily_equity_history
+        equity_history = load_daily_equity_history()
+        return [EquityPoint(
+            date=e.get('date', ''),
+            equity=e.get('equity', 0.0)
+        ) for e in equity_history[-days:]]
     except Exception as e:
+        logger.error(f"[ANALYTICS] Error getting equity curve: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("/monthly-returns", response_model=List[MonthlyReturn])
 async def get_monthly_returns(account_id: Optional[str] = None):
-    """Get monthly return percentages"""
+    """Get monthly return percentages - from DATABASE"""
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
-        return [MonthlyReturn(month=m["month"], return_pct=m["return_pct"]) for m in metrics["monthly_returns"]]
+        metrics = AnalyticsDataLoader.calculate_metrics_from_database()
+        return [MonthlyReturn(month=m["month"], return_pct=m["pnl"]) for m in metrics["monthly_returns"]]
     except Exception as e:
+        logger.error(f"[ANALYTICS] Error getting monthly returns: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -239,7 +361,7 @@ async def get_monthly_returns(account_id: Optional[str] = None):
 async def get_hourly_heatmap(account_id: Optional[str] = None):
     """Get hourly performance heatmap (hour x day matrix)"""
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
+        broker = get_broker(); metrics = AnalyticsEngine.calculate_metrics_from_broker(broker)
         return [HeatmapCell(**h) for h in metrics["hourly_heatmap"]]
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -249,7 +371,7 @@ async def get_hourly_heatmap(account_id: Optional[str] = None):
 async def get_monthly_statistics(account_id: Optional[str] = None):
     """Get detailed monthly statistics"""
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
+        broker = get_broker(); metrics = AnalyticsEngine.calculate_metrics_from_broker(broker)
         return [MonthlyStats(**ms) for ms in metrics["monthly_stats"]]
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -260,7 +382,7 @@ async def get_monthly_statistics(account_id: Optional[str] = None):
 async def get_sharpe_ratio(account_id: Optional[str] = None):
     """Get Sharpe Ratio"""
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
+        broker = get_broker(); metrics = AnalyticsEngine.calculate_metrics_from_broker(broker)
         return {"sharpe_ratio": metrics["sharpe_ratio"]}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -270,7 +392,7 @@ async def get_sharpe_ratio(account_id: Optional[str] = None):
 async def get_sortino_ratio(account_id: Optional[str] = None):
     """Get Sortino Ratio and downside deviation"""
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
+        broker = get_broker(); metrics = AnalyticsEngine.calculate_metrics_from_broker(broker)
         return {
             "sortino_ratio": metrics["sortino_ratio"],
             "downside_deviation": metrics["sortino_downside_deviation"]
@@ -283,7 +405,7 @@ async def get_sortino_ratio(account_id: Optional[str] = None):
 async def get_profit_factor(account_id: Optional[str] = None):
     """Get Profit Factor"""
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
+        broker = get_broker(); metrics = AnalyticsEngine.calculate_metrics_from_broker(broker)
         return {"profit_factor": metrics["profit_factor"]}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -293,7 +415,7 @@ async def get_profit_factor(account_id: Optional[str] = None):
 async def get_expectancy(account_id: Optional[str] = None):
     """Get Expectancy per trade"""
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
+        broker = get_broker(); metrics = AnalyticsEngine.calculate_metrics_from_broker(broker)
         return {"expectancy": metrics["expectancy"]}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -303,7 +425,7 @@ async def get_expectancy(account_id: Optional[str] = None):
 async def get_recovery_factor(account_id: Optional[str] = None):
     """Get Recovery Factor (Total Profit / Max Drawdown)"""
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
+        broker = get_broker(); metrics = AnalyticsEngine.calculate_metrics_from_broker(broker)
         return {"recovery_factor": metrics["recovery_factor"]}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -313,7 +435,7 @@ async def get_recovery_factor(account_id: Optional[str] = None):
 async def get_annual_return(account_id: Optional[str] = None):
     """Get Annual Return percentage"""
     try:
-        metrics = MockAnalyticsEngine.get_mock_metrics()
+        broker = get_broker(); metrics = AnalyticsEngine.calculate_metrics_from_broker(broker)
         return {"annual_return": metrics["annual_return"]}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

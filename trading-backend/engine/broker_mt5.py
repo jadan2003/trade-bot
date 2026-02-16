@@ -27,11 +27,50 @@ class MT5Broker:
                 return False
             
             self.connected = True
-            logger.info("✅ Connected to MT5")
+            logger.info("[OK] Connected to MT5")
+            
+            # Enable default trading symbols
+            self.enable_symbols(['EURUSDm', 'GBPUSDm', 'USDJPYm'])
+            
             return True
         except Exception as e:
             logger.error(f"MT5 connection error: {e}")
             return False
+    
+    def enable_symbols(self, symbols: List[str]) -> None:
+        """Enable symbols for trading and preload data"""
+        if not self.connected:
+            return
+        
+        for symbol in symbols:
+            try:
+                if mt5.symbol_select(symbol):
+                    logger.info(f"Enabled symbol: {symbol}")
+                    # Preload M5 and H1 data for the symbol
+                    self._preload_symbol_data(symbol)
+                else:
+                    logger.warning(f"Failed to enable symbol: {symbol}")
+            except Exception as e:
+                logger.debug(f"Symbol enable error for {symbol}: {e}")
+    
+    def _preload_symbol_data(self, symbol: str) -> None:
+        """Preload historical data for a symbol after enabling it"""
+        try:
+            # Fetch M5 data (50 bars for entry analysis)
+            m5_data = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M5, 0, 50)
+            if m5_data is not None and len(m5_data) > 0:
+                logger.info(f"[PRELOAD] {symbol} M5: {len(m5_data)} bars loaded")
+            else:
+                logger.warning(f"[PRELOAD] {symbol} M5: No data available yet")
+            
+            # Fetch H1 data (200 bars for trend analysis)
+            h1_data = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_H1, 0, 200)
+            if h1_data is not None and len(h1_data) > 0:
+                logger.info(f"[PRELOAD] {symbol} H1: {len(h1_data)} bars loaded")
+            else:
+                logger.warning(f"[PRELOAD] {symbol} H1: No data available yet")
+        except Exception as e:
+            logger.debug(f"[PRELOAD] Error preloading data for {symbol}: {e}")
     
     def disconnect(self):
         """Disconnect from MT5"""
@@ -119,7 +158,7 @@ class MT5Broker:
                 logger.error(f"Order failed: {result.comment}")
                 return None
             
-            logger.info(f"✅ Order placed: {result.order}")
+            logger.info(f"[OK] Order placed: {result.order}")
             return result.order
         except Exception as e:
             logger.error(f"Place order error: {e}")
@@ -218,3 +257,83 @@ class MT5Broker:
         except Exception as e:
             logger.error(f"Get margin info error: {e}")
             return None
+    
+    def get_deals(self, limit: int = 100) -> List[Dict]:
+        """Get closed deals/trades from MT5 history"""
+        if not self.connected:
+            return []
+        
+        try:
+            deals = mt5.history_deals_get()
+            if not deals:
+                return []
+            
+            result = []
+            for deal in deals[-limit:]:
+                result.append({
+                    "id": str(deal.ticket),
+                    "symbol": deal.symbol,
+                    "type": "BUY" if deal.type == 0 else "SELL",
+                    "entry_price": deal.price,
+                    "exit_price": deal.price,
+                    "volume": deal.volume,
+                    "pnl": deal.profit,
+                    "commission": deal.commission,
+                    "swap": deal.swap,
+                    "open_time": datetime.fromtimestamp(deal.time) if deal.time else None,
+                    "close_time": datetime.fromtimestamp(deal.time_msc // 1000) if deal.time_msc else None,
+                })
+            return result
+        except Exception as e:
+            logger.error(f"Get deals error: {e}")
+            return []
+    
+    def get_trades(self) -> List[Dict]:
+        """Get both open positions and closed deals as combined trade list"""
+        if not self.connected:
+            return []
+        
+        try:
+            # Get open positions
+            open_trades = []
+            positions = self.get_positions()
+            for pos in positions:
+                open_trades.append({
+                    "id": str(pos["ticket"]),
+                    "symbol": pos["symbol"],
+                    "type": pos["type"],
+                    "entry_price": pos["open_price"],
+                    "exit_price": None,
+                    "volume": pos["volume"],
+                    "pnl": pos["pnl"],
+                    "pnl_percent": pos["pnl_percent"],
+                    "open_time": pos["open_time"].isoformat() if pos["open_time"] else None,
+                    "close_time": None,
+                    "status": "open",
+                    "sl": pos["sl"],
+                    "tp": pos["tp"],
+                })
+            
+            # Get closed deals
+            closed_deals = []
+            deals = mt5.history_deals_get()
+            if deals:
+                for deal in deals[-50:]:  # Get last 50 closed deals
+                    closed_deals.append({
+                        "id": str(deal.ticket),
+                        "symbol": deal.symbol,
+                        "type": "BUY" if deal.type == 0 else "SELL",
+                        "entry_price": deal.price,
+                        "exit_price": deal.price,
+                        "volume": deal.volume,
+                        "pnl": deal.profit,
+                        "commission": deal.commission,
+                        "open_time": datetime.fromtimestamp(deal.time).isoformat() if deal.time else None,
+                        "close_time": datetime.fromtimestamp(deal.time).isoformat() if deal.time else None,
+                        "status": "closed",
+                    })
+            
+            return open_trades + closed_deals
+        except Exception as e:
+            logger.error(f"Get trades error: {e}")
+            return []

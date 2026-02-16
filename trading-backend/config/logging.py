@@ -140,7 +140,7 @@ class LoggerSetup:
         cls._context_filter = ContextFilter()
         root_logger.addFilter(cls._context_filter)
         
-        root_logger.info("📝 Logging system initialized")
+        root_logger.info("[LOG] Logging system initialized")
     
     @classmethod
     def get_logger(cls, name: str) -> logging.Logger:
@@ -168,12 +168,12 @@ def log_trade(func):
     def wrapper(*args, **kwargs):
         logger = LoggerSetup.get_logger(func.__module__)
         try:
-            logger.debug(f"📊 Executing {func.__name__}")
+            logger.debug(f"[EXEC] Executing {func.__name__}")
             result = func(*args, **kwargs)
-            logger.debug(f"✅ {func.__name__} completed")
+            logger.debug(f"[OK] {func.__name__} completed")
             return result
         except Exception as e:
-            logger.error(f"❌ {func.__name__} failed: {str(e)}", exc_info=True)
+            logger.error(f"[ERR] {func.__name__} failed: {str(e)}", exc_info=True)
             raise
     return wrapper
 
@@ -188,11 +188,11 @@ def log_performance(func):
         try:
             result = func(*args, **kwargs)
             duration_ms = (time.time() - start_time) * 1000
-            logger.debug(f"⏱️ {func.__name__} completed in {duration_ms:.2f}ms")
+            logger.debug(f"[TIME] {func.__name__} completed in {duration_ms:.2f}ms")
             return result
         except Exception as e:
             duration_ms = (time.time() - start_time) * 1000
-            logger.error(f"❌ {func.__name__} failed after {duration_ms:.2f}ms: {str(e)}", exc_info=True)
+            logger.error(f"[ERR] {func.__name__} failed after {duration_ms:.2f}ms: {str(e)}", exc_info=True)
             raise
     return wrapper
 
@@ -206,44 +206,44 @@ class AuditLogger:
     def log_trade_opened(self, account_id: str, symbol: str, volume: float, entry_price: float):
         """Log trade opening"""
         LoggerSetup.set_context(account_id=account_id, symbol=symbol)
-        self.logger.info(f"🟢 Trade opened: {symbol} {volume} @ {entry_price}")
+        self.logger.info(f"[OPEN] Trade opened: {symbol} {volume} @ {entry_price}")
         LoggerSetup.clear_context()
     
     def log_trade_closed(self, account_id: str, symbol: str, pnl: float):
         """Log trade closing"""
         LoggerSetup.set_context(account_id=account_id, symbol=symbol)
-        emoji = "🟢" if pnl > 0 else "🔴"
-        self.logger.info(f"{emoji} Trade closed: PnL {pnl:.2f}")
+        status = "[PROFIT]" if pnl > 0 else "[LOSS]"
+        self.logger.info(f"{status} Trade closed: PnL {pnl:.2f}")
         LoggerSetup.clear_context()
     
     def log_stop_loss_triggered(self, account_id: str, symbol: str, pnl: float):
         """Log stop loss trigger"""
         LoggerSetup.set_context(account_id=account_id, symbol=symbol)
-        self.logger.warning(f"⛔ Stop loss triggered: PnL {pnl:.2f}")
+        self.logger.warning(f"[SL] Stop loss triggered: PnL {pnl:.2f}")
         LoggerSetup.clear_context()
     
     def log_take_profit_triggered(self, account_id: str, symbol: str, pnl: float):
         """Log take profit trigger"""
         LoggerSetup.set_context(account_id=account_id, symbol=symbol)
-        self.logger.info(f"💰 Take profit triggered: PnL {pnl:.2f}")
+        self.logger.info(f"[TP] Take profit triggered: PnL {pnl:.2f}")
         LoggerSetup.clear_context()
     
     def log_risk_violation(self, account_id: str, violation_type: str, message: str):
         """Log risk violation"""
         LoggerSetup.set_context(account_id=account_id)
-        self.logger.warning(f"⚠️ Risk violation [{violation_type}]: {message}")
+        self.logger.warning(f"[RISK] Risk violation [{violation_type}]: {message}")
         LoggerSetup.clear_context()
     
     def log_circuit_breaker_triggered(self, account_id: str, reason: str):
         """Log circuit breaker trigger"""
         LoggerSetup.set_context(account_id=account_id)
-        self.logger.critical(f"🛑 Circuit breaker triggered: {reason}")
+        self.logger.critical(f"[CB] Circuit breaker triggered: {reason}")
         LoggerSetup.clear_context()
     
     def log_kill_switch_engaged(self, account_id: str, reason: str, engaged_by: str):
         """Log kill switch engagement"""
         LoggerSetup.set_context(account_id=account_id)
-        self.logger.critical(f"🔴 Kill switch engaged by {engaged_by}: {reason}")
+        self.logger.critical(f"[KILL] Kill switch engaged by {engaged_by}: {reason}")
         LoggerSetup.clear_context()
     
     def log_signal_generated(self, account_id: str, symbol: str, signal_type: str, confidence: float):
@@ -255,7 +255,7 @@ class AuditLogger:
     def log_signal_rejected(self, account_id: str, symbol: str, reason: str):
         """Log signal rejection"""
         LoggerSetup.set_context(account_id=account_id, symbol=symbol)
-        self.logger.debug(f"❌ Signal rejected: {reason}")
+        self.logger.debug(f"[REJECT] Signal rejected: {reason}")
         LoggerSetup.clear_context()
     
     def log_position_updated(self, account_id: str, symbol: str, pnl: float, drawdown: float):

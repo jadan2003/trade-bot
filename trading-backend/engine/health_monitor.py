@@ -141,7 +141,7 @@ class BrokerConnectionMonitor:
         self.is_connected = True
         self.last_connection_time = datetime.utcnow()
         self.reconnection_attempts = 0
-        logger.info("✅ Broker connected")
+        logger.info("[OK] Broker connected")
     
     def on_disconnect(self, error: str = ""):
         """Called when broker disconnects"""
@@ -149,7 +149,7 @@ class BrokerConnectionMonitor:
         self.last_disconnection_time = datetime.utcnow()
         self.disconnection_count += 1
         self.last_error = error
-        logger.warning(f"⚠️ Broker disconnected: {error}")
+        logger.warning(f"[WARN] Broker disconnected: {error}")
     
     def on_reconnection_attempt(self):
         """Called on reconnection attempt"""
@@ -183,13 +183,13 @@ class DatabaseConnectionMonitor:
         """Called when database connects"""
         self.is_connected = True
         self.last_connection_time = datetime.utcnow()
-        logger.info("✅ Database connected")
+        logger.info("[OK] Database connected")
     
     def on_disconnect(self, error: str = ""):
         """Called when database disconnects"""
         self.is_connected = False
         self.last_error = error
-        logger.error(f"❌ Database disconnected: {error}")
+        logger.error(f"[ERR] Database disconnected: {error}")
     
     def record_query(self, duration_ms: float):
         """Record database query"""
@@ -204,13 +204,13 @@ class DatabaseConnectionMonitor:
         # Track slow queries (>1 second)
         if duration_ms > 1000:
             self.slow_queries += 1
-            logger.warning(f"🐢 Slow query detected: {duration_ms:.0f}ms")
+            logger.warning(f"[SLOW] Slow query detected: {duration_ms:.0f}ms")
     
     def record_error(self, error: str = ""):
         """Record database error"""
         self.error_count += 1
         self.last_error = error
-        logger.error(f"❌ Database error: {error}")
+        logger.error(f"[ERR] Database error: {error}")
     
     def get_status(self) -> Dict:
         """Get database status"""
@@ -237,7 +237,7 @@ class HealthMonitor:
         self.max_history = 1000
         self.startup_time = datetime.utcnow()
         
-        logger.info("🏥 Health Monitor initialized")
+        logger.info("[INIT] Health Monitor initialized")
     
     def beat(self):
         """Record a heartbeat"""

@@ -3,7 +3,7 @@ Database Connection and Session Management
 PostgreSQL connection pool, session factories, and utilities
 """
 import os
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import QueuePool
 import logging
@@ -11,9 +11,10 @@ import logging
 logger = logging.getLogger(__name__)
 
 # Database URL from environment
+# Use SQLite for demo/development (no server required)
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "postgresql://jibu_user:jibu_password@localhost:5432/jibu_trading"
+    "sqlite:///./jibu_trading.db"  # SQLite database file in project root
 )
 
 # Enable SSL mode for production
@@ -56,9 +57,9 @@ def init_db():
     try:
         logger.info("Creating database tables...")
         Base.metadata.create_all(bind=engine)
-        logger.info("✅ Database tables created successfully")
+        logger.info("[OK] Database tables created successfully")
     except Exception as e:
-        logger.error(f"❌ Error creating database tables: {e}")
+        logger.error(f"[ERR] Error creating database tables: {e}")
         raise
 
 
@@ -66,11 +67,11 @@ def health_check():
     """Check database connection health"""
     try:
         with engine.connect() as conn:
-            result = conn.execute("SELECT 1")
-            logger.info("✅ Database connection healthy")
+            result = conn.execute(text("SELECT 1"))
+            logger.info("[OK] Database connection healthy")
             return True
     except Exception as e:
-        logger.error(f"❌ Database connection failed: {e}")
+        logger.error(f"[ERR] Database connection failed: {e}")
         return False
 
 
@@ -81,11 +82,5 @@ def receive_connect(dbapi_conn, connection_record):
         dbapi_conn.execute("PRAGMA foreign_keys=ON")
 
 
-@event.listens_for(engine, "pool_connect")
-def receive_pool_connect(dbapi_conn, connection_record):
-    """Set connection timeout for PostgreSQL"""
-    if "postgresql" in DATABASE_URL:
-        try:
-            dbapi_conn.set_isolation_level(0)  # Autocommit mode
-        except Exception:
-            pass
+# pool_connect event removed - not available in SQLAlchemy 2.0
+# The 'connect' event above handles connection setup for both SQLite and PostgreSQL

@@ -5,41 +5,36 @@ import { useState, useEffect } from "react";
 
 const API_BASE = "http://localhost:8000";
 
-interface ConfluenceScore {
-  trend_alignment_score: number;
-  structure_break_score: number;
-  volatility_condition_score: number;
-  volume_spike_score: number;
-  session_alignment_score: number;
-  total_score: number;
-  recommendation: string;
+interface BotSignal {
+  pair: string;
+  direction: 'BUY' | 'SELL';
   confidence: number;
+  h1_bias: string;
+  m5_setup: string;
+  components: {
+    h1_trend_score: number;
+    h1_trend_max: number;
+    m5_breakout_score: number;
+    m5_breakout_max: number;
+    rsi_score: number;
+    rsi_max: number;
+    volatility_score: number;
+    volatility_max: number;
+    rsi_status: string;
+  };
+  timestamp?: string;
 }
 
-interface StrategySignal {
-  symbol: string;
-  signal_type: "buy" | "sell";
-  market_regime: string;
-  confluence_score: ConfluenceScore;
-  h1_trend: string;
-  m5_signal: string;
-  entry_price: number;
-  stop_loss: number;
-  take_profit: number;
-  risk_reward_ratio: number;
-  strategy_name: string;
-}
-
-const ScoreBar = ({ score, label }: { score: number; label: string }) => (
+const ScoreBar = ({ score, max, label }: { score: number; max: number; label: string }) => (
   <div className="space-y-1">
     <div className="flex justify-between text-xs">
       <span className="text-muted-foreground">{label}</span>
-      <span className="font-mono font-semibold text-foreground">{score.toFixed(1)}/20</span>
+      <span className="font-mono font-semibold text-foreground">{score.toFixed(1)}/{max}</span>
     </div>
     <div className="w-full bg-secondary rounded-full h-2 overflow-hidden">
       <motion.div
         initial={{ width: 0 }}
-        animate={{ width: `${(score / 20) * 100}%` }}
+        animate={{ width: `${(score / max) * 100}%` }}
         transition={{ duration: 0.8 }}
         className="h-full bg-gradient-to-r from-trading-green to-blue-500"
       />
@@ -47,50 +42,40 @@ const ScoreBar = ({ score, label }: { score: number; label: string }) => (
   </div>
 );
 
-const SignalCard = ({ signal }: { signal: StrategySignal }) => {
-  const isLong = signal.signal_type === "buy";
-  const confluence = signal.confluence_score;
+const SignalCard = ({ signal }: { signal: BotSignal }) => {
+  const isLong = signal.direction === "BUY";
   
-  // Color based on recommendation
-  const getRecommendationColor = (rec: string) => {
-    if (rec.includes("STRONG BUY")) return "border-trading-green bg-trading-green/5";
-    if (rec.includes("BUY")) return "border-trading-green/70 bg-trading-green/5";
-    if (rec.includes("SELL")) return "border-trading-red/70 bg-trading-red/5";
-    if (rec.includes("STRONG SELL")) return "border-trading-red bg-trading-red/5";
-    return "border-border bg-card";
-  };
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4 }}
-      className={`rounded-lg border-2 ${getRecommendationColor(confluence.recommendation)} p-4 space-y-3 glow-card`}
+      className={`rounded-lg border-2 ${isLong ? 'border-trading-green/70 bg-trading-green/5' : 'border-trading-red/70 bg-trading-red/5'} p-4 space-y-3 glow-card`}
     >
       {/* Header */}
       <div className="flex items-start justify-between">
         <div className="flex-1">
           <div className="flex items-center gap-2 mb-1">
-            <span className="font-bold text-lg text-foreground">{signal.symbol}</span>
+            <span className="font-bold text-lg text-foreground">{signal.pair}</span>
             <span className={`text-xs font-semibold px-2 py-1 rounded ${isLong ? "bg-trading-green/20 text-trading-green" : "bg-trading-red/20 text-trading-red"}`}>
-              {isLong ? "LONG" : "SHORT"}
+              {isLong ? "BUY" : "SELL"}
             </span>
           </div>
-          <p className="text-xs text-muted-foreground">{signal.strategy_name}</p>
+          <p className="text-xs text-muted-foreground">Bot Signal</p>
         </div>
         
         {/* Confidence Score */}
         <div className="text-right">
-          <p className="text-2xl font-bold text-foreground">{confluence.total_score.toFixed(0)}</p>
+          <p className="text-2xl font-bold text-foreground">{signal.confidence.toFixed(0)}</p>
           <p className="text-xs text-muted-foreground">/ 100</p>
         </div>
       </div>
 
       {/* Recommendation */}
       <div className={`px-3 py-2 rounded font-semibold text-center text-sm ${
-        confluence.recommendation.includes("STRONG") ? "text-foreground" : "text-muted-foreground"
+        signal.confidence > 70 ? "text-trading-green" : "text-muted-foreground"
       }`}>
-        {confluence.recommendation}
+        {signal.confidence > 70 ? "STRONG " : ""}{isLong ? "BUY" : "SELL"}
       </div>
 
       {/* Multi-Timeframe Status */}
@@ -98,12 +83,12 @@ const SignalCard = ({ signal }: { signal: StrategySignal }) => {
         <div className="bg-secondary/50 rounded p-2">
           <div className="text-xs text-muted-foreground mb-1">H1 Trend</div>
           <div className="flex items-center gap-1 font-semibold">
-            {signal.h1_trend === "UP" ? (
+            {signal.h1_bias === "UP" ? (
               <>
                 <ArrowUp className="h-4 w-4 text-trading-green" />
                 <span className="text-trading-green">UPTREND</span>
               </>
-            ) : signal.h1_trend === "DOWN" ? (
+            ) : signal.h1_bias === "DOWN" ? (
               <>
                 <ArrowDown className="h-4 w-4 text-trading-red" />
                 <span className="text-trading-red">DOWNTREND</span>
@@ -117,15 +102,15 @@ const SignalCard = ({ signal }: { signal: StrategySignal }) => {
         <div className="bg-secondary/50 rounded p-2">
           <div className="text-xs text-muted-foreground mb-1">M5 Signal</div>
           <div className="flex items-center gap-1 font-semibold">
-            {signal.m5_signal === "UP" ? (
+            {signal.m5_setup === "BREAKOUT" ? (
               <>
                 <Zap className="h-4 w-4 text-trading-green" />
-                <span className="text-trading-green">ENTRY UP</span>
+                <span className="text-trading-green">BREAKOUT</span>
               </>
-            ) : signal.m5_signal === "DOWN" ? (
+            ) : signal.m5_setup === "REJECTION" ? (
               <>
                 <Zap className="h-4 w-4 text-trading-red" />
-                <span className="text-trading-red">ENTRY DOWN</span>
+                <span className="text-trading-red">REJECTION</span>
               </>
             ) : (
               <span className="text-muted-foreground">WAIT</span>
@@ -136,53 +121,30 @@ const SignalCard = ({ signal }: { signal: StrategySignal }) => {
 
       {/* Market Regime */}
       <div className="bg-secondary/50 rounded p-2">
-        <div className="text-xs text-muted-foreground mb-1">Market Regime</div>
-        <p className="font-semibold capitalize text-foreground">{signal.market_regime.replace("_", " ")}</p>
+        <div className="text-xs text-muted-foreground mb-1">Market Status</div>
+        <p className="font-semibold capitalize text-foreground">{signal.components.rsi_status || "NEUTRAL"}</p>
       </div>
 
-      {/* Entry/Exit Levels */}
-      <div className="grid grid-cols-3 gap-2 text-xs">
-        <div className="bg-secondary/50 rounded p-2">
-          <p className="text-muted-foreground mb-1">Entry</p>
-          <p className="font-mono font-bold text-foreground">{signal.entry_price.toFixed(5)}</p>
-        </div>
-        <div className="bg-secondary/50 rounded p-2">
-          <p className="text-muted-foreground mb-1">Stop Loss</p>
-          <p className="font-mono font-bold text-trading-red">{signal.stop_loss.toFixed(5)}</p>
-        </div>
-        <div className="bg-secondary/50 rounded p-2">
-          <p className="text-muted-foreground mb-1">Take Profit</p>
-          <p className="font-mono font-bold text-trading-green">{signal.take_profit.toFixed(5)}</p>
-        </div>
-      </div>
-
-      {/* Risk-Reward */}
-      <div className="flex items-center justify-between bg-secondary/50 rounded p-2">
-        <span className="text-xs text-muted-foreground">Risk-Reward Ratio</span>
-        <span className="font-mono font-bold text-foreground">{signal.risk_reward_ratio.toFixed(2)}:1</span>
-      </div>
-
-      {/* Confluence Breakdown */}
+      {/* Component Scores - Confluence Breakdown */}
       <div className="space-y-2 pt-2 border-t border-border">
         <p className="text-xs font-semibold text-muted-foreground">CONFLUENCE BREAKDOWN</p>
-        <ScoreBar score={confluence.trend_alignment_score} label="Trend Alignment" />
-        <ScoreBar score={confluence.structure_break_score} label="Structure Break" />
-        <ScoreBar score={confluence.volatility_condition_score} label="Volatility" />
-        <ScoreBar score={confluence.volume_spike_score} label="Volume" />
-        <ScoreBar score={confluence.session_alignment_score} label="Session" />
+        <ScoreBar score={signal.components.h1_trend_score} max={signal.components.h1_trend_max} label="H1 Trend" />
+        <ScoreBar score={signal.components.m5_breakout_score} max={signal.components.m5_breakout_max} label="M5 Breakout" />
+        <ScoreBar score={signal.components.rsi_score} max={signal.components.rsi_max} label="RSI" />
+        <ScoreBar score={signal.components.volatility_score} max={signal.components.volatility_max} label="Volatility" />
       </div>
 
       {/* Status Indicator */}
       <div className="flex items-center gap-2 pt-2">
         <Check className="h-4 w-4 text-trading-green" />
-        <span className="text-xs text-muted-foreground">Signal generated at {new Date().toLocaleTimeString()}</span>
+        <span className="text-xs text-muted-foreground">Signal generated at {new Date(signal.timestamp || '').toLocaleTimeString()}</span>
       </div>
     </motion.div>
   );
 };
 
 const StrategySignalsPanel = () => {
-  const [signals, setSignals] = useState<StrategySignal[]>([]);
+  const [signals, setSignals] = useState<BotSignal[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [minConfluence, setMinConfluence] = useState(60);
@@ -190,15 +152,17 @@ const StrategySignalsPanel = () => {
   useEffect(() => {
     const fetchSignals = async () => {
       try {
-        const response = await fetch(`${API_BASE}/api/strategies/signals?min_confluence=${minConfluence}`);
+        const response = await fetch(`${API_BASE}/api/bot/signals?limit=10`);
         if (!response.ok) {
-          // If no signals, set empty array instead of error
           setSignals([]);
           setError(null);
           return;
         }
         const data = await response.json();
-        setSignals(Array.isArray(data) ? data : [data]);
+        const signalsList = Array.isArray(data) ? data : [];
+        // Filter by confidence threshold
+        const filtered = signalsList.filter(s => s.confidence >= minConfluence);
+        setSignals(filtered);
         setError(null);
       } catch (err) {
         console.error("Signals fetch error:", err);
@@ -261,15 +225,15 @@ const StrategySignalsPanel = () => {
             <p className="font-semibold text-foreground">+ M5 Entry</p>
           </div>
           <div>
-            <p className="text-muted-foreground text-xs">Market Regime</p>
-            <p className="font-semibold text-foreground">Detection</p>
+            <p className="text-muted-foreground text-xs">RSI Status</p>
+            <p className="font-semibold text-foreground">Momentum Check</p>
           </div>
           <div>
             <p className="text-muted-foreground text-xs">Confluence</p>
             <p className="font-semibold text-foreground">0-100 Score</p>
           </div>
           <div>
-            <p className="text-muted-foreground text-xs">5 Factors</p>
+            <p className="text-muted-foreground text-xs">4 Factors</p>
             <p className="font-semibold text-foreground">Analyzed</p>
           </div>
           <div>

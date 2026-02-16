@@ -1,58 +1,90 @@
 import { motion } from "framer-motion";
-import { activeTrades, recentClosedTrades } from "@/data/mockData";
+import { useState, useEffect } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Clock, Zap } from "lucide-react";
-import type { Trade } from "@/data/mockData";
+import { Clock, Zap, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
-const TradeRow = ({ trade, isActive }: { trade: Trade; isActive: boolean }) => {
-  const pnlPositive = trade.pnl >= 0;
+const API_BASE = "http://localhost:8000";
+
+interface Trade {
+  ticket?: string;
+  pair: string;
+  direction?: string;
+  type?: string;
+  entry_price?: number;
+  entryPrice?: number;
+  current_price?: number;
+  currentPrice?: number;
+  volume?: number;
+  sl?: number;
+  tp?: number;
+  pnl?: number;
+  profit?: number;
+  id?: string;
+  rr?: number;
+  lotSize?: string;
+  duration?: string;
+  confidence?: number;
+  strategy?: string;
+}
+
+const TradeRow = ({ trade, isActive, onClose }: { trade: Trade; isActive: boolean; onClose?: (ticket: string) => void }) => {
+  const pnl = trade.pnl !== undefined ? trade.pnl : trade.profit || 0;
+  const pnlPositive = pnl >= 0;
+  const direction = trade.direction || trade.type || "UNKNOWN";
+  const entry = trade.entry_price !== undefined ? trade.entry_price : trade.entryPrice as number;
+  const current = trade.current_price !== undefined ? trade.current_price : trade.currentPrice as number;
+  const ticket = trade.ticket || trade.id || "N/A";
   
   return (
     <tr className="border-b border-border/50 transition-colors hover:bg-secondary/50">
-      <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{trade.id}</td>
+      <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{ticket}</td>
       <td className="px-4 py-3 font-semibold text-foreground">{trade.pair}</td>
       <td className="px-4 py-3">
         <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-          trade.type === "BUY" ? "bg-trading-green\/10 text-trading-green" : "bg-trading-red\/10 text-trading-red"
+          direction === "BUY" ? "bg-trading-green/10 text-trading-green" : "bg-trading-red/10 text-trading-red"
         }`}>
-          {trade.type}
+          {direction}
         </span>
       </td>
-      <td className="px-4 py-3 font-mono text-muted-foreground">{trade.entryPrice}</td>
-      <td className="px-4 py-3 font-mono text-muted-foreground">{trade.sl}</td>
-      <td className="px-4 py-3 font-mono text-muted-foreground">{trade.tp}</td>
-      <td className="px-4 py-3 font-mono text-foreground">{trade.rr.toFixed(1)}R</td>
+      <td className="px-4 py-3 font-mono text-muted-foreground">${entry?.toFixed(5) || "N/A"}</td>
+      <td className="px-4 py-3 font-mono text-muted-foreground">${current?.toFixed(5) || "N/A"}</td>
+      <td className="px-4 py-3 font-mono text-muted-foreground">${trade.sl?.toFixed(5) || "N/A"}</td>
+      <td className="px-4 py-3 font-mono text-muted-foreground">${trade.tp?.toFixed(5) || "N/A"}</td>
       <td className={`px-4 py-3 font-mono font-semibold ${pnlPositive ? "text-trading-green" : "text-trading-red"}`}>
-        {pnlPositive ? "+" : ""}${Math.abs(trade.pnl).toFixed(2)}
+        {pnlPositive ? "+" : ""}${Math.abs(pnl).toFixed(2)}
       </td>
-      <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{trade.lotSize}</td>
-      <td className="px-4 py-3 text-xs text-muted-foreground flex items-center gap-1">
-        <Clock className="h-3 w-3" /> {trade.duration}
-      </td>
-      <td className="px-4 py-3">
-        <div className="flex items-center gap-1">
-          <Zap className={`h-3 w-3 ${trade.confidence >= 70 ? "text-trading-green" : "text-trading-yellow"}`} />
-          <span className="font-mono text-xs text-muted-foreground">{trade.confidence}</span>
-        </div>
-      </td>
-      <td className="px-4 py-3 text-xs text-muted-foreground">{trade.strategy}</td>
+      <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{trade.volume || trade.lotSize || "N/A"}</td>
+      {isActive && onClose && (
+        <td className="px-4 py-3">
+          <Button
+            variant="destructive"
+            size="sm"
+            className="h-6 px-2 text-xs"
+            onClick={() => onClose(String(ticket))}
+          >
+            <X className="h-3 w-3 mr-1" />
+            Close
+          </Button>
+        </td>
+      )}
     </tr>
   );
 };
 
-const TradeTable = ({ trades, isActive }: { trades: Trade[]; isActive: boolean }) => (
+const TradeTable = ({ trades, isActive, onClose }: { trades: Trade[]; isActive: boolean; onClose?: (ticket: string) => void }) => (
   <div className="overflow-x-auto">
     <table className="w-full text-sm">
       <thead>
         <tr className="border-b border-border text-left">
-          {["ID", "Pair", "Type", "Entry", "SL", "TP", "RR", "P&L", "Lots", "Duration", "Score", "Strategy"].map((h) => (
+          {["Ticket", "Pair", "Type", "Entry", "Current", "SL", "TP", "P&L", "Volume", ...(isActive ? ["Action"] : [])].map((h) => (
             <th key={h} className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">{h}</th>
           ))}
         </tr>
       </thead>
       <tbody>
         {trades.map((trade) => (
-          <TradeRow key={trade.id} trade={trade} isActive={isActive} />
+          <TradeRow key={trade.id || trade.ticket} trade={trade} isActive={isActive} onClose={onClose} />
         ))}
       </tbody>
     </table>
@@ -63,6 +95,64 @@ const TradeTable = ({ trades, isActive }: { trades: Trade[]; isActive: boolean }
 );
 
 const TradeActivity = () => {
+  const [activeTrades, setActiveTrades] = useState<Trade[]>([]);
+  const [closedTrades, setClosedTrades] = useState<Trade[]>([]);
+
+  useEffect(() => {
+    const fetchTrades = async () => {
+      try {
+        // Fetch active trades from bot API
+        const response = await fetch(`${API_BASE}/api/bot/trades`);
+        if (response.ok) {
+          const data = await response.json();
+          setActiveTrades(data.trades || []);
+        }
+      } catch (err) {
+        console.error("Failed to fetch active trades:", err);
+      }
+
+      try {
+        // Fetch closed trades from bot API (recently closed)
+        const closedResponse = await fetch(`${API_BASE}/api/bot/trades/closed?limit=10`);
+        if (closedResponse.ok) {
+          const data = await closedResponse.json();
+          setClosedTrades(data.trades || []);
+        }
+      } catch (err) {
+        console.error("Failed to fetch closed trades:", err);
+      }
+    };
+
+    fetchTrades();
+    const interval = setInterval(fetchTrades, 5000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const handleCloseTrade = async (ticket: string) => {
+    try {
+      console.log(`[TradeActivity] Closing trade ${ticket}`);
+      const response = await fetch(`${API_BASE}/api/bot/trades/${ticket}/close`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" }
+      });
+      
+      const data = await response.json();
+      console.log(`[TradeActivity] Close response:`, data);
+      
+      if (response.ok) {
+        console.log(`[TradeActivity] Trade ${ticket} closed successfully`);
+        // Remove from active trades
+        setActiveTrades(prev => prev.filter(t => String(t.ticket) !== ticket));
+      } else {
+        console.error(`[TradeActivity] Failed to close trade: ${data.detail}`);
+        alert(`Failed to close trade: ${data.detail}`);
+      }
+    } catch (err) {
+      console.error(`[TradeActivity] Exception closing trade ${ticket}:`, err);
+      alert(`Error closing trade: ${String(err)}`);
+    }
+  };
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
@@ -83,10 +173,10 @@ const TradeActivity = () => {
           </TabsList>
         </div>
         <TabsContent value="active" className="mt-0">
-          <TradeTable trades={activeTrades} isActive={true} />
+          <TradeTable trades={activeTrades} isActive={true} onClose={handleCloseTrade} />
         </TabsContent>
         <TabsContent value="closed" className="mt-0">
-          <TradeTable trades={recentClosedTrades} isActive={false} />
+          <TradeTable trades={closedTrades} isActive={false} />
         </TabsContent>
       </Tabs>
     </motion.div>

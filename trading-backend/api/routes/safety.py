@@ -10,7 +10,7 @@ from engine.safety_manager import get_safety_manager, SafetyStatus
 from engine.health_monitor import get_health_monitor, HealthStatus
 from config.logging import LoggerSetup, get_audit_logger
 
-router = APIRouter(prefix="/api/safety", tags=["Safety"])
+router = APIRouter(tags=["Safety"])
 logger = LoggerSetup.get_logger(__name__)
 audit_logger = get_audit_logger()
 
@@ -95,7 +95,7 @@ async def get_safety_status(account_id: str):
             timestamp=datetime.utcnow().isoformat()
         )
     except Exception as e:
-        logger.error(f"❌ Error getting safety status for {account_id}: {str(e)}", exc_info=True)
+        logger.error(f"[ERR] Error getting safety status for {account_id}: {str(e)}", exc_info=True)
         raise HTTPException(500, f"Error retrieving safety status: {str(e)}")
 
 
@@ -115,7 +115,7 @@ async def engage_kill_switch(account_id: str, request: KillSwitchRequest):
         safety_manager.engage_kill_switch(request.reason, request.engaged_by)
         
         audit_logger.log_kill_switch_engaged(account_id, request.reason, request.engaged_by)
-        logger.critical(f"🔴 Kill switch ENGAGED for {account_id} by {request.engaged_by}: {request.reason}")
+        logger.critical(f"[KILL] Kill switch ENGAGED for {account_id} by {request.engaged_by}: {request.reason}")
         
         return {
             "status": "success",
@@ -124,7 +124,7 @@ async def engage_kill_switch(account_id: str, request: KillSwitchRequest):
             "timestamp": datetime.utcnow().isoformat()
         }
     except Exception as e:
-        logger.error(f"❌ Error engaging kill switch: {str(e)}", exc_info=True)
+        logger.error(f"[ERR] Error engaging kill switch: {str(e)}", exc_info=True)
         raise HTTPException(500, f"Error engaging kill switch: {str(e)}")
 
 
@@ -148,7 +148,7 @@ async def disengage_kill_switch(account_id: str):
         
         safety_manager.disengage_kill_switch()
         
-        logger.info(f"✅ Kill switch DISENGAGED for {account_id}")
+        logger.info(f"[OK] Kill switch DISENGAGED for {account_id}")
         
         return {
             "status": "success",
@@ -157,7 +157,7 @@ async def disengage_kill_switch(account_id: str):
             "timestamp": datetime.utcnow().isoformat()
         }
     except Exception as e:
-        logger.error(f"❌ Error disengaging kill switch: {str(e)}", exc_info=True)
+        logger.error(f"[ERR] Error disengaging kill switch: {str(e)}", exc_info=True)
         raise HTTPException(500, f"Error disengaging kill switch: {str(e)}")
 
 
@@ -175,7 +175,7 @@ async def get_kill_switch_status(account_id: str):
             "engaged_by": status.engaged_by
         }
     except Exception as e:
-        logger.error(f"❌ Error getting kill switch status: {str(e)}", exc_info=True)
+        logger.error(f"[ERR] Error getting kill switch status: {str(e)}", exc_info=True)
         raise HTTPException(500, str(e))
 
 
@@ -203,7 +203,7 @@ async def get_circuit_breaker_status(account_id: str):
             "is_recovery_ready": cb.is_recovery_ready() if cb.opened_at else False
         }
     except Exception as e:
-        logger.error(f"❌ Error getting circuit breaker status: {str(e)}", exc_info=True)
+        logger.error(f"[ERR] Error getting circuit breaker status: {str(e)}", exc_info=True)
         raise HTTPException(500, str(e))
 
 
@@ -237,7 +237,7 @@ async def reset_circuit_breaker(account_id: str, request: CircuitBreakerResetReq
             "timestamp": datetime.utcnow().isoformat()
         }
     except Exception as e:
-        logger.error(f"❌ Error resetting circuit breaker: {str(e)}", exc_info=True)
+        logger.error(f"[ERR] Error resetting circuit breaker: {str(e)}", exc_info=True)
         raise HTTPException(500, str(e))
 
 
@@ -299,7 +299,7 @@ async def get_spread_monitor_status(account_id: str):
             "last_update": sm.last_update.isoformat() if sm.last_update else None
         }
     except Exception as e:
-        logger.error(f"❌ Error getting spread monitor status: {str(e)}", exc_info=True)
+        logger.error(f"[ERR] Error getting spread monitor status: {str(e)}", exc_info=True)
         raise HTTPException(500, str(e))
 
 
